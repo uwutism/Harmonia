@@ -1,0 +1,169 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { MobileGlassRim } from "glass_surface.slint";
+
+export component TouchButton inherits Rectangle {
+    in property <string> text;
+    in property <string> variant: "secondary"; // "primary" | "secondary" | "ghost" | "danger"
+    in property <bool> enabled: true;
+    in property <bool> active: false;
+    in property <bool> compact: false;
+    callback clicked();
+
+    out property <bool> pressed: touch.pressed && root.enabled;
+
+    height: max(root.compact ? 40px : 46px, row.preferred-height + 10px);
+    min-width: max(root.compact ? 64px : 88px, row.preferred-width);
+    preferred-width: max(root.compact ? 64px : 88px, row.preferred-width);
+    border-radius: HarmoniaTheme.radius-md;
+    opacity: root.enabled ? (root.pressed ? 0.88 : 1.0) : 0.50;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    background: !root.enabled
+        ? (root.variant == "ghost" ? transparent : HarmoniaTheme.glass-card-bg)
+        : root.variant == "primary"
+            ? (root.pressed ? HarmoniaTheme.accent-pressed : (touch.has-hover ? HarmoniaTheme.accent-bright : HarmoniaTheme.accent-primary))
+            : root.variant == "ghost"
+                ? (root.active ? HarmoniaTheme.accent-subtle-bg : (root.pressed ? HarmoniaTheme.glass-card-hover-bg : transparent))
+                : root.variant == "danger"
+                    ? (root.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.status-error-bg)
+                    : (root.active
+                        ? HarmoniaTheme.accent-subtle-bg
+                        : (root.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-elevated));
+
+    inner-shadow-offset-y: (root.variant == "ghost" && !root.active) ? 0px : 1px;
+    inner-shadow-blur: (root.variant == "ghost" && !root.active) ? 0px : 8px;
+    inner-shadow-color: (root.variant == "ghost" && !root.active) ? transparent : HarmoniaTheme.inner-shadow-card;
+
+    border-width: focus.has-focus ? 1.5px : (root.variant == "danger" ? 1px : 0px);
+    border-color: focus.has-focus
+        ? HarmoniaTheme.accent-active
+        : (root.variant == "danger" ? HarmoniaTheme.status-error-border : transparent);
+
+    animate background { duration: root.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+    animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+    animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    if root.variant != "danger" && (root.variant != "ghost" || root.active): MobileGlassRim {
+        width: 100%;
+        height: 100%;
+        tier: root.variant == "primary" ? "floating" : "card";
+        radius: parent.border-radius;
+        accent: root.variant == "primary" || root.active;
+        show-sheen: root.variant == "primary" || root.variant == "secondary";
+    }
+
+    focus := FocusScope {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if root.enabled && (ev.text == Key.Return || ev.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    row := HorizontalLayout {
+        padding-left: root.compact ? 12px : 16px;
+        padding-right: root.compact ? 12px : 16px;
+        spacing: 8px;
+        alignment: center;
+
+        @children
+
+        if root.text != "": Text {
+            text: root.text;
+            font-size: (root.compact ? 12.5px : 14px) * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+            font-weight: (root.variant == "primary" || root.active) ? 600 : 500;
+            color: !root.enabled
+                ? HarmoniaTheme.text-disabled
+                : root.variant == "primary"
+                    ? HarmoniaTheme.text-on-accent
+                    : root.variant == "danger"
+                        ? HarmoniaTheme.status-error
+                        : (root.active ? HarmoniaTheme.accent-active : HarmoniaTheme.text-primary);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component TouchIconButton inherits Rectangle {
+    in property <length> size: 48px;
+    in property <bool> circular: true;
+    in property <bool> solid-accent: false;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <string> label: "";
+    callback clicked();
+
+    out property <bool> pressed: touch.pressed && root.enabled;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.circular ? (root.size / 2) : HarmoniaTheme.radius-sm;
+    opacity: root.enabled ? (root.pressed ? 0.85 : 1.0) : 0.45;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    background: !root.enabled
+        ? (root.solid-accent ? HarmoniaTheme.glass-card-bg : transparent)
+        : root.solid-accent
+            ? (root.pressed ? HarmoniaTheme.accent-pressed : (touch.has-hover ? HarmoniaTheme.accent-bright : HarmoniaTheme.accent-primary))
+            : root.active
+                ? HarmoniaTheme.accent-subtle-bg
+                : (root.pressed ? HarmoniaTheme.glass-card-hover-bg : transparent);
+
+    inner-shadow-offset-y: (root.solid-accent || root.active) ? 1px : 0px;
+    inner-shadow-blur: (root.solid-accent || root.active) ? 7px : 0px;
+    inner-shadow-color: (root.solid-accent || root.active) ? HarmoniaTheme.inner-shadow-card : transparent;
+
+    border-width: focus.has-focus ? 1.5px : ((root.solid-accent || root.active) ? 1px : 0px);
+    border-color: focus.has-focus
+        ? HarmoniaTheme.accent-active
+        : ((root.solid-accent || root.active) ? HarmoniaTheme.accent-border : transparent);
+
+    animate background { duration: root.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+    animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+    focus := FocusScope {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if root.enabled && (ev.text == Key.Return || ev.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        @children
+    }
+}

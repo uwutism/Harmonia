@@ -1,0 +1,118 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { MobileGlassRim } from "glass_surface.slint";
+import { IconSearch, IconClose } from "icons.slint";
+
+export component TouchInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "";
+    in property <bool> show-search-icon: false;
+    in property <bool> show-clear: true;
+    in property <bool> password: false;
+    in property <length> control-height: 46px;
+
+    callback edited(string);
+    callback accepted(string);
+    callback cleared();
+
+    height: max(root.control-height, round(46 * clamp(HarmoniaTheme.font-scale, 0.9, 1.3)) * 1px);
+    border-radius: HarmoniaTheme.radius-md;
+    background: input.has-focus ? HarmoniaTheme.glass-input-focus-bg : HarmoniaTheme.glass-input-bg;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 7px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-recessed;
+    border-width: input.has-focus ? 1.5px : 0px;
+    border-color: input.has-focus ? HarmoniaTheme.accent-active : transparent;
+    clip: true;
+    accessible-role: text-input;
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+    animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    if !input.has-focus: MobileGlassRim {
+        width: 100%;
+        height: 100%;
+        tier: "card";
+        radius: parent.border-radius;
+        show-sheen: false;
+    }
+
+    touch := TouchArea {
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 10px;
+        alignment: stretch;
+
+        if root.show-search-icon: Rectangle {
+            width: 20px;
+            IconSearch {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: 20px;
+                height: 20px;
+                icon-color: input.has-focus ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            clip: true;
+
+            if root.text == "": Text {
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                color: HarmoniaTheme.text-muted;
+                font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                accessible-role: none;
+                text <=> root.text;
+                color: HarmoniaTheme.text-primary;
+                font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                single-line: true;
+                vertical-alignment: center;
+                input-type: root.password ? InputType.password : InputType.text;
+                selection-background-color: HarmoniaTheme.accent-subtle-bg;
+                selection-foreground-color: HarmoniaTheme.accent-bright;
+
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+
+        if root.show-clear && root.text != "": Rectangle {
+            width: 38px;
+            Rectangle {
+                y: (parent.height - 32px) / 2;
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: clear-touch.pressed ? HarmoniaTheme.accent-hover-bg : transparent;
+                IconClose {
+                    x: (parent.width - 16px) / 2;
+                    y: (parent.height - 16px) / 2;
+                    width: 16px;
+                    height: 16px;
+                    icon-color: clear-touch.pressed ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-secondary;
+                }
+                clear-touch := TouchArea {
+                    clicked => {
+                        root.text = "";
+                        root.edited("");
+                        root.cleared();
+                    }
+                }
+            }
+        }
+    }
+}

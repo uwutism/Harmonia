@@ -1,0 +1,569 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { DiscoveredServerItem, LanguageOption, ThemePaletteItem } from "../types.slint";
+import { GlassPanel } from "../components/glass_panel.slint";
+import { GlassButton } from "../components/glass_button.slint";
+import { GlassInput } from "../components/glass_input.slint";
+import { GlassSelect } from "../components/glass_select.slint";
+import { GlassThemeEditor } from "../components/glass_theme_editor.slint";
+
+export component SettingsView inherits Rectangle {
+    in-out property <string> server-url;
+    in-out property <string> api-token;
+    in property <string> status-text: "";
+    in property <string> library-summary: "";
+    in property <string> server-identity: "";
+    in property <[DiscoveredServerItem]> discovered-servers: [];
+    in property <bool> discovering-servers: false;
+    in property <string> discovery-status: "";
+    in property <bool> connected: false;
+    in property <bool> is-lite: false;
+    in property <string> current-locale: "ru";
+    in property <[LanguageOption]> available-languages: [];
+    in property <string> appearance-mode: "dark";
+    in property <string> reduced-motion-mode: "system";
+    in property <string> theme-target: "accent";
+    in-out property <string> theme-hex-input: "#78BFE8";
+    in-out property <string> theme-rgb-r: "120";
+    in-out property <string> theme-rgb-g: "191";
+    in-out property <string> theme-rgb-b: "232";
+    in-out property <string> theme-palette-name: "";
+    in property <float> theme-picker-h: 202.0;
+    in property <float> theme-picker-s: 0.48;
+    in property <float> theme-picker-v: 0.91;
+    in property <color> theme-picker-hue-color: #00A6FF;
+    in property <color> theme-preview-swatch: #78BFE8;
+    in property <bool> theme-dirty: false;
+    in property <string> theme-error: "";
+    in property <[ThemePaletteItem]> theme-palettes: [];
+    in property <string> library-indexed-dir: "";
+    in property <string> library-selected-dir: "";
+    in property <bool> library-folder-pending-scan: false;
+    in property <bool> library-folder-dirty: false;
+    in property <bool> library-folder-picking: false;
+    in property <string> library-folder-error: "";
+    in property <bool> scan-active: false;
+    in property <bool> scan-cancel-requested: false;
+    in property <string> scan-stage-label: "";
+    in property <bool> scan-has-measurable-progress: false;
+    in property <float> scan-progress-ratio: 0.0;
+    in property <string> scan-errors-text: "";
+
+    callback connect-clicked();
+    callback discover-servers();
+    callback select-discovered(string);
+    callback disconnect-clicked();
+    callback scan-library();
+    callback cancel-scan();
+    callback browse-library-folder();
+    callback apply-folder-and-scan();
+    callback save-library-folder-only();
+    callback revert-library-folder();
+    callback locale-selected(string);
+    callback appearance-mode-selected(string);
+    callback reduced-motion-selected(string);
+    callback theme-target-selected(string);
+    callback theme-hsv-changed(float, float, float);
+    callback theme-hex-submitted(string);
+    callback theme-rgb-submitted(string, string, string);
+    callback theme-save();
+    callback theme-cancel-preview();
+    callback theme-reset-default();
+    callback theme-select-palette(string);
+    callback theme-save-palette(string);
+    callback theme-delete-palette(string);
+
+    background: transparent;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            width: sv.visible-width;
+            padding-left: HarmoniaTheme.space-xl;
+            padding-right: HarmoniaTheme.space-xl;
+            padding-top: HarmoniaTheme.stage-top-inset;
+            padding-bottom: HarmoniaTheme.player-clearance;
+            spacing: HarmoniaTheme.space-lg;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: HarmoniaStrings.settings_title;
+                    font-size: HarmoniaTheme.font-page-title;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+                Text {
+                    text: HarmoniaStrings.settings_subtitle;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            // Server Connection Section
+            if !root.is-lite: GlassPanel {
+                level: "card";
+                height: conn-col.preferred-height;
+
+                conn-col := VerticalLayout {
+                    padding: HarmoniaTheme.space-lg;
+                    spacing: HarmoniaTheme.space-md;
+
+                    Text {
+                        text: HarmoniaStrings.settings_conn_title;
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: HarmoniaStrings.settings_server_url_label;
+                            font-size: HarmoniaTheme.font-meta;
+                            font-weight: 500;
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        GlassInput {
+                            text <=> root.server-url;
+                            placeholder: "http://127.0.0.1:8083";
+                            accepted => { root.connect-clicked(); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: HarmoniaStrings.settings_api_token_label;
+                            font-size: HarmoniaTheme.font-meta;
+                            font-weight: 500;
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        GlassInput {
+                            text <=> root.api-token;
+                            placeholder: HarmoniaStrings.settings_api_token_placeholder;
+                            password: true;
+                            accepted => { root.connect-clicked(); }
+                        }
+                    }
+
+                    if root.server-identity != "": Text {
+                        text: HarmoniaStrings.settings_server_identity_prefix + root.server-identity;
+                        font-size: HarmoniaTheme.font-meta;
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: HarmoniaTheme.space-sm;
+                        alignment: space-between;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.status-text != "" ? (HarmoniaStrings.settings_status_prefix + root.status-text) : HarmoniaStrings.settings_status_ready;
+                            font-size: HarmoniaTheme.font-meta;
+                            font-weight: root.connected ? 500 : 400;
+                            color: root.connected ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-muted;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+
+                        GlassButton {
+                            text: HarmoniaStrings.settings_discover_btn;
+                            variant: "secondary";
+                            enabled: !root.discovering-servers;
+                            clicked => { root.discover-servers(); }
+                        }
+
+                        if root.connected: GlassButton {
+                            text: HarmoniaStrings.settings_disconnect_btn;
+                            variant: "ghost";
+                            clicked => { root.disconnect-clicked(); }
+                        }
+
+                        GlassButton {
+                            text: root.connected ? HarmoniaStrings.settings_reconnect : HarmoniaStrings.settings_save_connect;
+                            variant: "primary";
+                            clicked => { root.connect-clicked(); }
+                        }
+                    }
+
+                    if root.discovery-status != "": Text {
+                        text: root.discovery-status;
+                        font-size: HarmoniaTheme.font-meta;
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    if root.discovered-servers.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        for srv in root.discovered-servers: Rectangle {
+                            height: 46px;
+                            border-radius: HarmoniaTheme.radius-control;
+                            background: srv-touch.has-hover ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-elevated;
+                            inner-shadow-offset-y: 1px;
+                            inner-shadow-blur: 6px;
+                            inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+                            animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                            srv-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.select-discovered(srv.primary_url); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text {
+                                        text: srv.server_name + " · " + srv.primary_url;
+                                        font-size: 12.5px;
+                                        font-weight: 600;
+                                        color: HarmoniaTheme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: srv.endpoints_label;
+                                        font-size: 11px;
+                                        color: HarmoniaTheme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Library, Language & Theme Preferences
+            GlassPanel {
+                level: "card";
+                height: lib-col.preferred-height;
+
+                lib-col := VerticalLayout {
+                    padding: HarmoniaTheme.space-lg;
+                    spacing: HarmoniaTheme.space-md;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: HarmoniaTheme.space-md;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text {
+                                text: HarmoniaStrings.settings_library_title;
+                                font-size: HarmoniaTheme.font-section;
+                                font-weight: 600;
+                                color: HarmoniaTheme.text-primary;
+                            }
+                            Text {
+                                text: root.library-summary != "" ? root.library-summary : (root.is-lite ? HarmoniaStrings.lite_library_subtitle : HarmoniaStrings.settings_library_placeholder);
+                                font-size: HarmoniaTheme.font-meta;
+                                color: HarmoniaTheme.text-muted;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        GlassButton {
+                            text: root.scan-active ? HarmoniaStrings.settings_scan_running : HarmoniaStrings.settings_scan_library;
+                            variant: "secondary";
+                            enabled: (root.is-lite || root.connected) && !root.scan-active;
+                            clicked => { root.scan-library(); }
+                        }
+                    }
+
+                    // Live Manual Scan Stage, Progress & Cancellation Strip (Task 7)
+                    if root.scan-active || root.scan-stage-label != "" || root.scan-errors-text != "": VerticalLayout {
+                        spacing: HarmoniaTheme.space-xs;
+
+                        if root.scan-stage-label != "": HorizontalLayout {
+                            alignment: space-between;
+                            spacing: HarmoniaTheme.space-sm;
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.scan-stage-label;
+                                font-size: HarmoniaTheme.font-meta;
+                                color: root.scan-active ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-secondary;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            if root.scan-active: GlassButton {
+                                text: root.scan-cancel-requested ? HarmoniaStrings.settings_scan_cancelling : HarmoniaStrings.settings_scan_cancel;
+                                variant: "ghost";
+                                compact: true;
+                                enabled: !root.scan-cancel-requested;
+                                clicked => { root.cancel-scan(); }
+                            }
+                        }
+
+                        if root.scan-has-measurable-progress: Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: HarmoniaTheme.border-subtle;
+                            clip: true;
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                height: parent.height;
+                                width: parent.width * max(0.0, min(1.0, root.scan-progress-ratio));
+                                border-radius: 2px;
+                                background: HarmoniaTheme.accent-primary;
+                            }
+                        }
+
+                        if root.scan-errors-text != "": Rectangle {
+                            border-radius: 6px;
+                            background: HarmoniaTheme.status-error-bg;
+                            border-width: 1px;
+                            border-color: HarmoniaTheme.status-error-border;
+                            height: scan-err-txt.preferred-height + 12px;
+                            scan-err-txt := Text {
+                                x: 10px;
+                                y: 6px;
+                                width: parent.width - 20px;
+                                text: root.scan-errors-text;
+                                font-size: HarmoniaTheme.font-meta;
+                                color: HarmoniaTheme.status-error;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Music Library Folder Section (Task 5)
+                    Rectangle {
+                        border-radius: HarmoniaTheme.radius-control;
+                        background: HarmoniaTheme.glass-input-bg;
+                        inner-shadow-offset-y: 1px;
+                        inner-shadow-blur: 6px;
+                        inner-shadow-color: HarmoniaTheme.inner-shadow-recessed;
+                        border-width: (root.library-folder-error != "" || root.library-folder-dirty || root.library-folder-pending-scan) ? 1px : 0px;
+                        border-color: root.library-folder-error != ""
+                            ? HarmoniaTheme.status-error-border
+                            : HarmoniaTheme.accent-border;
+                        height: folder-box.preferred-height;
+
+                        folder-box := VerticalLayout {
+                            padding: HarmoniaTheme.space-md;
+                            spacing: HarmoniaTheme.space-sm;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                spacing: HarmoniaTheme.space-md;
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: HarmoniaStrings.settings_folder_title;
+                                    font-size: HarmoniaTheme.font-body;
+                                    font-weight: 600;
+                                    color: HarmoniaTheme.text-primary;
+                                    vertical-alignment: center;
+                                }
+
+                                GlassButton {
+                                    text: HarmoniaStrings.settings_folder_browse_btn;
+                                    variant: "secondary";
+                                    compact: true;
+                                    enabled: !root.library-folder-picking;
+                                    clicked => { root.browse-library-folder(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: HarmoniaTheme.space-sm;
+                                Text {
+                                    text: HarmoniaStrings.settings_folder_indexed_label + ":";
+                                    font-size: HarmoniaTheme.font-meta;
+                                    color: HarmoniaTheme.text-muted;
+                                    min-width: 155px;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.library-indexed-dir != "" ? root.library-indexed-dir : HarmoniaStrings.settings_folder_not_indexed;
+                                    font-size: HarmoniaTheme.font-meta;
+                                    color: root.library-indexed-dir != "" ? HarmoniaTheme.text-secondary : HarmoniaTheme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: HarmoniaTheme.space-sm;
+                                Text {
+                                    text: HarmoniaStrings.settings_folder_selected_label + ":";
+                                    font-size: HarmoniaTheme.font-meta;
+                                    color: HarmoniaTheme.text-muted;
+                                    min-width: 155px;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.library-selected-dir != "" ? root.library-selected-dir : HarmoniaStrings.settings_folder_not_selected;
+                                    font-size: HarmoniaTheme.font-meta;
+                                    font-weight: root.library-folder-dirty ? 600 : 400;
+                                    color: root.library-folder-dirty
+                                        ? HarmoniaTheme.accent-bright
+                                        : (root.library-selected-dir != "" ? HarmoniaTheme.text-primary : HarmoniaTheme.text-muted);
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.library-folder-error != "": Rectangle {
+                                border-radius: 6px;
+                                background: HarmoniaTheme.status-error-bg;
+                                border-width: 1px;
+                                border-color: HarmoniaTheme.status-error-border;
+                                height: err-txt.preferred-height + 12px;
+                                err-txt := Text {
+                                    x: 10px;
+                                    y: 6px;
+                                    width: parent.width - 20px;
+                                    text: root.library-folder-error;
+                                    font-size: HarmoniaTheme.font-meta;
+                                    color: HarmoniaTheme.status-error;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.library-folder-dirty || root.library-folder-pending-scan: VerticalLayout {
+                                spacing: HarmoniaTheme.space-xs;
+                                Text {
+                                    text: HarmoniaStrings.settings_folder_pending_notice;
+                                    font-size: HarmoniaTheme.font-meta;
+                                    color: HarmoniaTheme.accent-bright;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: HarmoniaTheme.space-sm;
+                                    GlassButton {
+                                        text: HarmoniaStrings.settings_folder_apply_scan_btn;
+                                        variant: "primary";
+                                        compact: true;
+                                        enabled: (root.is-lite || root.connected) && !root.scan-active && root.library-folder-error == "" && root.library-selected-dir != "";
+                                        clicked => { root.apply-folder-and-scan(); }
+                                    }
+                                    if root.library-folder-dirty: GlassButton {
+                                        text: HarmoniaStrings.settings_folder_save_only_btn;
+                                        variant: "secondary";
+                                        compact: true;
+                                        enabled: (root.is-lite || root.connected) && root.library-folder-error == "" && root.library-selected-dir != "";
+                                        clicked => { root.save-library-folder-only(); }
+                                    }
+                                    if root.library-folder-dirty: GlassButton {
+                                        text: HarmoniaStrings.settings_folder_revert_btn;
+                                        variant: "ghost";
+                                        compact: true;
+                                        clicked => { root.revert-library-folder(); }
+                                    }
+                                }
+                            }
+
+                            if !root.library-folder-dirty && !root.library-folder-pending-scan && root.library-folder-error == "" && root.library-indexed-dir != "": Text {
+                                text: HarmoniaStrings.settings_folder_synced_notice;
+                                font-size: 11.5px;
+                                color: HarmoniaTheme.text-muted;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: HarmoniaTheme.space-md;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.settings_language_label;
+                            font-size: HarmoniaTheme.font-body;
+                            font-weight: 500;
+                            color: HarmoniaTheme.text-primary;
+                            vertical-alignment: center;
+                        }
+
+                        GlassSelect {
+                            control-width: 240px;
+                            options: root.available-languages;
+                            current-code: root.current-locale;
+                            placeholder: HarmoniaStrings.settings_language_label;
+                            selected(code) => { root.locale-selected(code); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    HorizontalLayout {
+                        spacing: HarmoniaTheme.space-xl;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: HarmoniaStrings.settings_theme_label; font-size: 11px; color: HarmoniaTheme.text-muted; font-weight: 500; }
+                            Text { text: HarmoniaStrings.settings_theme_value; font-size: 13px; color: HarmoniaTheme.text-secondary; wrap: word-wrap; }
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: HarmoniaStrings.settings_version_label; font-size: 11px; color: HarmoniaTheme.text-muted; font-weight: 500; }
+                            Text { text: "Harmonia Desktop v0.1.0"; font-size: 13px; color: HarmoniaTheme.text-secondary; }
+                        }
+                    }
+                }
+            }
+
+            // Theme & Palette Studio Card
+            GlassPanel {
+                level: "card";
+
+                VerticalLayout {
+                    padding: HarmoniaTheme.space-xl;
+                    spacing: HarmoniaTheme.space-md;
+
+                    Text {
+                        text: HarmoniaStrings.theme_section_title;
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    GlassThemeEditor {
+                        appearance-mode: root.appearance-mode;
+                        reduced-motion-mode: root.reduced-motion-mode;
+                        theme-target: root.theme-target;
+                        hex-input <=> root.theme-hex-input;
+                        rgb-r-input <=> root.theme-rgb-r;
+                        rgb-g-input <=> root.theme-rgb-g;
+                        rgb-b-input <=> root.theme-rgb-b;
+                        palette-name-input <=> root.theme-palette-name;
+                        picker-h: root.theme-picker-h;
+                        picker-s: root.theme-picker-s;
+                        picker-v: root.theme-picker-v;
+                        picker-hue-color: root.theme-picker-hue-color;
+                        preview-swatch: root.theme-preview-swatch;
+                        theme-dirty: root.theme-dirty;
+                        theme-error: root.theme-error;
+                        palettes: root.theme-palettes;
+
+                        appearance-mode-selected(m) => { root.appearance-mode-selected(m); }
+                        reduced-motion-selected(m) => { root.reduced-motion-selected(m); }
+                        target-selected(t) => { root.theme-target-selected(t); }
+                        hsv-changed(h, s, v) => { root.theme-hsv-changed(h, s, v); }
+                        hex-submitted(hex) => { root.theme-hex-submitted(hex); }
+                        rgb-submitted(r, g, b) => { root.theme-rgb-submitted(r, g, b); }
+                        save-theme => { root.theme-save(); }
+                        cancel-preview => { root.theme-cancel-preview(); }
+                        reset-default => { root.theme-reset-default(); }
+                        select-palette(id) => { root.theme-select-palette(id); }
+                        save-custom-palette(n) => { root.theme-save-palette(n); }
+                        delete-custom-palette(id) => { root.theme-delete-palette(id); }
+                    }
+                }
+            }
+        }
+    }
+}

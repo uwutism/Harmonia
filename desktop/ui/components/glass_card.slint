@@ -1,0 +1,331 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { AlbumItem, ArtistItem } from "../types.slint";
+import { GlassSpecularRim } from "glass_panel.slint";
+import { IconPlay, IconMore, IconTracks, IconArtists } from "icons.slint";
+
+export component GlassAlbumCard inherits Rectangle {
+    in property <AlbumItem> album;
+    in property <bool> selected: false;
+    in property <bool> force-hover: false;
+
+    callback clicked();
+    callback play-clicked();
+    callback context-requested(length, length);
+
+    property <bool> is-hovered: root.force-hover || card-touch.has-hover || play-touch.has-hover || more-touch.has-hover || key-scope.has-focus;
+
+    border-radius: HarmoniaTheme.radius-card;
+    background: root.selected
+        ? HarmoniaTheme.glass-elevated
+        : (root.is-hovered ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg);
+    border-width: key-scope.has-focus ? 1.5px : 0px;
+    border-color: HarmoniaTheme.accent-focus;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 8px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.album.title + (root.album.artist != "" ? (" — " + root.album.artist) : "");
+
+    animate background { duration: HarmoniaTheme.dur-card; easing: ease-in-out; }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if ev.text == Key.Return || ev.text == " " {
+                root.clicked();
+                return accept;
+            }
+            if ev.text == Key.Menu {
+                root.context-requested(parent.width - 20px, 28px);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    GlassSpecularRim {
+        width: 100%;
+        height: 100%;
+        tier: "card";
+        radius: HarmoniaTheme.radius-card;
+        accent: root.selected;
+        hovered: root.is-hovered;
+        show-sheen: root.is-hovered || root.selected;
+    }
+
+    card-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                root.context-requested(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: HarmoniaTheme.space-md;
+        spacing: HarmoniaTheme.space-sm;
+
+        // Square 1:1 artwork container with restrained 1.03x hover zoom
+        art-frame := Rectangle {
+            width: parent.width - HarmoniaTheme.space-md * 2;
+            height: self.width;
+            border-radius: HarmoniaTheme.radius-input;
+            background: HarmoniaTheme.surface-card;
+            clip: true;
+
+            drop-shadow-blur: 14px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: HarmoniaTheme.shadow-card;
+
+            property <length> zoom-extra: (root.is-hovered && HarmoniaTheme.motion-enable-scale) ? self.width * 0.03 : 0px;
+
+            if root.album.has_artwork: Image {
+                x: -art-frame.zoom-extra / 2;
+                y: -art-frame.zoom-extra / 2;
+                width: art-frame.width + art-frame.zoom-extra;
+                height: art-frame.height + art-frame.zoom-extra;
+                source: root.album.artwork;
+                image-fit: cover;
+
+                animate x { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+                animate y { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+                animate width { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+                animate height { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+            }
+
+            if !root.album.has_artwork: Rectangle {
+                x: -art-frame.zoom-extra / 2;
+                y: -art-frame.zoom-extra / 2;
+                width: art-frame.width + art-frame.zoom-extra;
+                height: art-frame.height + art-frame.zoom-extra;
+                background: HarmoniaTheme.bg-stage;
+
+                animate x { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+                animate y { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+                animate width { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+                animate height { duration: HarmoniaTheme.dur-card; easing: ease-out; }
+
+                Rectangle {
+                    x: (parent.width - 48px) / 2;
+                    y: (parent.height - 48px) / 2;
+                    width: 48px;
+                    height: 48px;
+                    border-radius: 24px;
+                    background: HarmoniaTheme.surface-card;
+                    border-width: 1px;
+                    border-color: HarmoniaTheme.border-elevated;
+
+                    IconTracks {
+                        x: (parent.width - 19px) / 2;
+                        y: (parent.height - 19px) / 2;
+                        width: 19px;
+                        height: 19px;
+                        icon-color: root.selected ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-muted;
+                    }
+                }
+            }
+
+            // Vivid Sky Blue quick-play action button
+            Rectangle {
+                x: parent.width - 44px;
+                y: parent.height - (root.is-hovered ? 44px : 40px);
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: play-touch.pressed ? HarmoniaTheme.accent-deep : (play-touch.has-hover ? HarmoniaTheme.accent-hover : HarmoniaTheme.accent-primary);
+                opacity: root.is-hovered ? 1.0 : 0.0;
+                drop-shadow-blur: 10px;
+                drop-shadow-offset-y: 3px;
+                drop-shadow-color: HarmoniaTheme.shadow-card;
+
+                animate opacity { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                animate y { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+                animate background { duration: play-touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                IconPlay {
+                    x: (parent.width - 14px) / 2 + 1px;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    icon-color: HarmoniaTheme.text-on-accent;
+                }
+
+                play-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.play-clicked(); }
+                }
+            }
+
+            // Accessible context trigger (never completely invisible)
+            Rectangle {
+                x: parent.width - 34px;
+                y: 8px;
+                width: 26px;
+                height: 26px;
+                border-radius: 8px;
+                background: more-touch.has-hover ? HarmoniaTheme.surface-elevated : HarmoniaTheme.glass-player-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.border-elevated;
+                opacity: root.is-hovered ? 1.0 : 0.42;
+
+                animate opacity { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                IconMore {
+                    x: (parent.width - 14px) / 2;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    icon-color: HarmoniaTheme.text-primary;
+                }
+
+                more-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.context-requested(
+                            parent.x + parent.width,
+                            parent.y + parent.height
+                        );
+                    }
+                }
+            }
+        }
+
+        // Metadata below artwork
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.album.title;
+                font-size: HarmoniaTheme.font-card-title;
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.album.artist != "" ? root.album.artist : HarmoniaStrings.unknown_artist;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-secondary;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.album.year_label != "": Text {
+                    text: root.album.year_label;
+                    font-size: HarmoniaTheme.font-micro;
+                    color: HarmoniaTheme.text-muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component GlassArtistCard inherits Rectangle {
+    in property <ArtistItem> artist;
+    in property <bool> selected: false;
+    callback clicked();
+
+    property <bool> is-hovered: touch.has-hover || key-scope.has-focus;
+
+    border-radius: HarmoniaTheme.radius-card;
+    background: root.selected
+        ? HarmoniaTheme.glass-elevated
+        : (root.is-hovered ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg);
+    border-width: key-scope.has-focus ? 1.5px : 0px;
+    border-color: HarmoniaTheme.accent-focus;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 8px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.artist.name;
+
+    animate background { duration: HarmoniaTheme.dur-card; easing: ease-in-out; }
+
+    GlassSpecularRim {
+        width: 100%;
+        height: 100%;
+        tier: "card";
+        radius: HarmoniaTheme.radius-card;
+        accent: root.selected;
+        hovered: root.is-hovered;
+        show-sheen: root.is-hovered || root.selected;
+    }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if ev.text == Key.Return || ev.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding: HarmoniaTheme.space-md;
+        padding-left: HarmoniaTheme.space-lg;
+        padding-right: HarmoniaTheme.space-lg;
+        spacing: HarmoniaTheme.space-md;
+        alignment: start;
+
+        // Portrait frame: uses real album artwork portrait if artist has cover art, otherwise geometric icon
+        Rectangle {
+            y: (parent.height - 48px) / 2;
+            width: 48px;
+            height: 48px;
+            border-radius: 24px;
+            background: root.selected ? HarmoniaTheme.accent-subtle-bg : HarmoniaTheme.surface-card;
+            border-width: 1px;
+            border-color: root.selected ? HarmoniaTheme.accent-border : HarmoniaTheme.border-elevated;
+            clip: true;
+
+            if root.artist.has_artwork: Image {
+                width: 100%;
+                height: 100%;
+                source: root.artist.artwork;
+                image-fit: cover;
+            }
+
+            if !root.artist.has_artwork: IconArtists {
+                x: (parent.width - 19px) / 2;
+                y: (parent.height - 19px) / 2;
+                width: 19px;
+                height: 19px;
+                icon-color: root.selected ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-secondary;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+
+            Text {
+                text: root.artist.name;
+                font-size: HarmoniaTheme.font-card-title;
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: root.artist.stats_label != "" ? root.artist.stats_label : root.artist.album_count_label;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-muted;
+                overflow: elide;
+            }
+        }
+    }
+}

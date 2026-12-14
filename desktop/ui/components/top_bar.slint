@@ -1,0 +1,202 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { GlassInput } from "glass_input.slint";
+import { GlassButton, GlassIconButton } from "glass_button.slint";
+import { IconRefresh, IconChevronLeft } from "icons.slint";
+
+// Floating frosted sticky stage header anchored at the top of the content stage.
+// Underlying views scroll smoothly underneath for real Skia backdrop-blur refraction.
+export component GlassTopBar inherits Rectangle {
+    in property <string> detail-title: "";
+    in property <bool> show-back: false;
+    in-out property <string> search-query;
+    in property <string> connection-state: "disconnected"; // "disconnected" | "connecting" | "connected" | "error"
+    in property <string> status-label: HarmoniaStrings.sidebar_server_offline;
+    in property <bool> is-loading: false;
+    in property <bool> is-lite: false;
+
+    callback back-clicked();
+    callback search-edited(string);
+    callback search-submitted(string);
+    callback refresh-clicked();
+    callback connection-clicked();
+
+    public function focus-search() {
+        search-box.focus-field();
+    }
+
+    height: HarmoniaTheme.top-bar-height;
+    background: HarmoniaTheme.glass-header-bg;
+    backdrop-blur: HarmoniaTheme.blur-floating;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 10px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+
+    // Subtle bottom catchlight divider inside floating header (brightens when syncing/searching)
+    Rectangle {
+        x: 0px;
+        y: parent.height - (root.is-loading ? 2px : 1px);
+        width: 100%;
+        height: root.is-loading ? 2px : 1px;
+        background: root.is-loading
+            ? HarmoniaTheme.accent-bright
+            : @linear-gradient(90deg, transparent 0%, HarmoniaTheme.border-standard 25%, HarmoniaTheme.border-standard 75%, transparent 100%);
+        animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding-left: HarmoniaTheme.space-lg;
+        padding-right: HarmoniaTheme.space-lg;
+        spacing: HarmoniaTheme.space-md;
+        alignment: stretch;
+
+        // History Back & optional detail breadcrumb
+        HorizontalLayout {
+            spacing: HarmoniaTheme.space-sm;
+            alignment: start;
+
+            back-btn := GlassIconButton {
+                y: (parent.height - 32px) / 2;
+                size: 32px;
+                circular: true;
+                enabled: root.show-back;
+                label: HarmoniaStrings.top_back_to_albums;
+                clicked => { root.back-clicked(); }
+                IconChevronLeft {
+                    x: (parent.width - 16px) / 2;
+                    y: (parent.height - 16px) / 2;
+                    icon-color: !root.show-back
+                        ? HarmoniaTheme.text-disabled
+                        : (back-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-primary);
+                }
+            }
+
+            if root.show-back && root.detail-title != "": Text {
+                text: root.detail-title;
+                font-size: 14px;
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+                max-width: 240px;
+            }
+        }
+
+        // Unified Search Input Capsule
+        Rectangle {
+            min-width: 200px;
+            max-width: 390px;
+            horizontal-stretch: 1;
+            search-box := GlassInput {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: 100%;
+                control-height: 36px;
+                text <=> root.search-query;
+                placeholder: HarmoniaStrings.top_search_placeholder;
+                show-search-icon: true;
+                edited(q) => { root.search-edited(q); }
+                accepted(q) => { root.search-submitted(q); }
+                cleared => { root.search-submitted(""); }
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        // Translucent connection status pill (borderless except subtle catchlight/error)
+        if !root.is-lite: status-chip := Rectangle {
+            y: (parent.height - 32px) / 2;
+            height: 32px;
+            width: min(260px, status-row.preferred-width);
+            border-radius: HarmoniaTheme.radius-input;
+            background: root.connection-state == "connected"
+                ? HarmoniaTheme.accent-subtle-bg
+                : root.connection-state == "error"
+                    ? HarmoniaTheme.status-error-bg
+                    : (status-touch.has-hover ? HarmoniaTheme.glass-hover : HarmoniaTheme.glass-elevated);
+            border-width: root.connection-state == "error" ? 1px : 0px;
+            border-color: HarmoniaTheme.status-error-border;
+            inner-shadow-offset-y: 1px;
+            inner-shadow-blur: 6px;
+            inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+
+            animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+            status-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.connection-clicked(); }
+            }
+
+            status-row := HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                spacing: 7px;
+
+                Rectangle {
+                    y: (parent.height - 6px) / 2;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.connection-state == "connected"
+                        ? HarmoniaTheme.accent-primary
+                        : root.connection-state == "connecting"
+                            ? HarmoniaTheme.accent-bright
+                            : root.connection-state == "error"
+                                ? HarmoniaTheme.status-error
+                                : HarmoniaTheme.text-muted;
+                    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                }
+
+                Text {
+                    text: root.status-label;
+                    font-size: HarmoniaTheme.font-meta;
+                    font-weight: 500;
+                    color: root.connection-state == "connected"
+                        ? HarmoniaTheme.text-primary
+                        : HarmoniaTheme.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Refresh library action
+        Rectangle {
+            width: 32px;
+            refresh-btn := GlassIconButton {
+                x: 0px;
+                y: (parent.height - 32px) / 2;
+                size: 32px;
+                active: root.is-loading;
+                label: HarmoniaStrings.top_refresh_library;
+                clicked => { root.refresh-clicked(); }
+                IconRefresh {
+                    x: (parent.width - 15px) / 2;
+                    y: (parent.height - 15px) / 2;
+                    width: 15px;
+                    height: 15px;
+                    icon-color: root.is-loading
+                        ? HarmoniaTheme.accent-bright
+                        : (refresh-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-secondary);
+                }
+            }
+        }
+
+        if !root.is-lite && root.connection-state != "connected": Rectangle {
+            width: connect-btn.preferred-width;
+            connect-btn := GlassButton {
+                x: 0px;
+                y: (parent.height - 32px) / 2;
+                height: 32px;
+                compact: true;
+                variant: "primary";
+                text: HarmoniaStrings.top_connect;
+                clicked => { root.connection-clicked(); }
+            }
+        }
+    }
+}

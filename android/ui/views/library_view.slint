@@ -1,0 +1,1650 @@
+import { ScrollView, ListView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { AlbumItem, ArtistItem, DownloadQueueItem, PlaylistItem, PlaylistTrackItem, TrackItem } from "../types.slint";
+import { MobileGlassSurface, MobileGlassRim } from "../components/glass_surface.slint";
+import { TouchButton, TouchIconButton } from "../components/touch_button.slint";
+import { MobileAlbumCard, MobileArtistRow, MobileTrackRow } from "../components/media_cards.slint";
+import { DownloadsView } from "downloads_view.slint";
+import { IconBack, IconPlay, IconPlus, IconShuffle, IconTracks, IconArtists, IconPlaylist, IconEdit, IconArrowUp, IconArrowDown, IconTrash, IconDownload, IconClose, IconCheck, IconRefresh } from "../components/icons.slint";
+
+component LibrarySegTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 100%;
+    min-height: max(36px, lbl.preferred-height + 10px);
+    min-width: lbl.preferred-width + 12px;
+    border-radius: HarmoniaTheme.radius-sm;
+    background: root.active
+        ? HarmoniaTheme.glass-chip-active-bg
+        : (touch.pressed ? HarmoniaTheme.glass-card-hover-bg : transparent);
+    clip: true;
+    accessible-role: tab;
+    accessible-label: root.text;
+
+    animate background { duration: touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    if root.active: MobileGlassRim {
+        width: 100%; height: 100%;
+        tier: "card";
+        radius: parent.border-radius;
+        accent: true;
+        show-sheen: true;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        height: 100%;
+        padding-left: 6px;
+        padding-right: 6px;
+        alignment: center;
+        lbl := Text {
+            height: 100%;
+            text: root.text;
+            font-size: clamp(10.5px, 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.25), 14.5px);
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component LibrarySortChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: max(30px, chip-lbl.preferred-height + 8px);
+    width: max(48px, chip-lbl.preferred-width + 16px);
+    border-radius: 15px;
+    background: root.active
+        ? HarmoniaTheme.glass-chip-active-bg
+        : (t.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-chip-bg);
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    animate background { duration: t.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    if root.active: MobileGlassRim {
+        width: 100%; height: 100%;
+        tier: "card";
+        radius: 15px;
+        accent: true;
+        show-sheen: false;
+    }
+
+    t := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+        chip-lbl := Text {
+            text: root.text;
+            font-size: clamp(10.5px, 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.22), 14px);
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component LibraryView inherits Rectangle {
+    in property <bool> is-lite: false;
+    in-out property <int> sub-tab: 0; // 0=Albums, 1=Artists, 2=Tracks, 3=Playlists, 4=Downloads (Full only)
+    in-out property <int> sort-mode: 0; // 0=Default, 1=Title, 2=Year, 3=Recent
+    in property <string> current-track-id: "";
+    in property <bool> is-loading: false;
+    in property <bool> connected: false;
+    in property <[AlbumItem]> albums: [];
+    in property <[ArtistItem]> artists: [];
+    in property <[TrackItem]> tracks: [];
+    in property <[PlaylistItem]> playlists: [];
+    in property <string> playlist-notice: "";
+
+    // Dedicated Downloads sub-tab data (Full only)
+    in property <[DownloadQueueItem]> active-downloads: [];
+    in property <[DownloadQueueItem]> queued-downloads: [];
+    in property <[DownloadQueueItem]> failed-downloads: [];
+    in property <[DownloadQueueItem]> completed-downloads: [];
+    in property <bool> downloads-waiting-for-wifi: false;
+    in property <string> downloads-summary-text: "";
+
+    in property <string> selected-album-id: "";
+    in property <AlbumItem> selected-album;
+    in property <[TrackItem]> album-tracks: [];
+    in property <bool> album-download-active: false;
+    in property <float> album-download-progress: 0.0;
+    in property <string> album-download-summary: "";
+
+    in property <string> selected-artist-id: "";
+    in property <ArtistItem> selected-artist;
+    in property <[AlbumItem]> artist-albums: [];
+    in property <[TrackItem]> artist-tracks: [];
+
+    in property <string> selected-playlist-id: "";
+    in property <PlaylistItem> selected-playlist;
+    in property <[PlaylistTrackItem]> playlist-tracks: [];
+    in property <bool> playlist-download-active: false;
+    in property <float> playlist-download-progress: 0.0;
+    in property <string> playlist-download-summary: "";
+
+    in property <length> top-clearance: 72px;
+    in property <length> bottom-clearance: 84px;
+    in property <length> mini-clearance: 84px;
+
+    callback sort-changed(int);
+    callback select-album(string);
+    callback back-to-albums();
+    callback play-album(string, bool);
+    callback queue-album(string);
+    callback download-album(string);
+    callback cancel-album-download(string);
+    callback select-artist(string);
+    callback back-to-artists();
+    callback play-artist(string);
+    callback play-track(string);
+    callback queue-track(string);
+    callback add-to-playlist(string);
+    callback quick-download-track(string);
+    callback track-more(string);
+    callback open-create-playlist();
+    callback select-playlist(string);
+    callback back-to-playlists();
+    callback play-playlist(string);
+    callback queue-playlist(string);
+    callback download-playlist(string);
+    callback cancel-playlist-download(string);
+    callback open-rename-playlist(string);
+    callback open-playlist-cover(string);
+    callback open-delete-playlist(string);
+    callback move-playlist-track(string, int);
+    callback remove-playlist-track(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback retry-all-failed-downloads();
+    callback cancel-all-queued-downloads();
+
+    private property <bool> list-active: root.selected-album-id == "" && root.selected-artist-id == "" && root.selected-playlist-id == "";
+    private property <bool> artist-detail-active: root.selected-artist-id != "" && root.selected-album-id == "" && root.selected-playlist-id == "";
+    private property <bool> playlist-detail-active: root.selected-playlist-id != "" && root.selected-album-id == "" && root.selected-artist-id == "";
+
+    background: transparent;
+    clip: true;
+
+    // ---- Top-Level Library List (kept mounted to preserve ScrollView & ListView scroll position) ----
+    VerticalLayout {
+        visible: root.list-active;
+        x: root.list-active ? 0px : -HarmoniaTheme.motion-slide-md;
+        opacity: root.list-active ? 1.0 : 0.0;
+        width: 100%;
+        height: 100%;
+        padding-top: root.top-clearance;
+        padding-left: HarmoniaTheme.space-lg;
+        padding-right: HarmoniaTheme.space-lg;
+        spacing: HarmoniaTheme.space-sm;
+
+        animate x { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+        Text {
+            text: HarmoniaStrings.library_title;
+            font-size: 25px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+            font-weight: 700;
+            color: HarmoniaTheme.text-primary;
+            overflow: elide;
+        }
+
+        // Responsive Liquid Glass Segmented Tab Capsule (fits 4 RU/EN tabs on >=360dp; flickable on high fontScale)
+        MobileGlassSurface {
+            level: "card";
+            corner-radius: HarmoniaTheme.radius-md;
+            height: max(44px, lib-tabs-row.preferred-height);
+
+            tabs-flick := Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                interactive: lib-tabs-row.preferred-width > self.width;
+                content-width: max(self.width, lib-tabs-row.preferred-width);
+                content-height: self.height;
+
+                lib-tabs-row := HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: max(parent.width, self.preferred-width);
+                    height: parent.height;
+                    padding: 4px;
+                    spacing: 4px;
+
+                    LibrarySegTab {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.library_tab_albums;
+                        active: root.sub-tab == 0;
+                        clicked => { root.sub-tab = 0; }
+                    }
+                    LibrarySegTab {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.library_tab_artists;
+                        active: root.sub-tab == 1;
+                        clicked => { root.sub-tab = 1; }
+                    }
+                    LibrarySegTab {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.library_tab_tracks;
+                        active: root.sub-tab == 2;
+                        clicked => { root.sub-tab = 2; }
+                    }
+                    LibrarySegTab {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.library_tab_playlists;
+                        active: root.sub-tab == 3;
+                        clicked => { root.sub-tab = 3; }
+                    }
+                    if !root.is-lite: LibrarySegTab {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.library_tab_downloads;
+                        active: root.sub-tab == 4;
+                        clicked => { root.sub-tab = 4; }
+                    }
+                }
+            }
+
+            if lib-tabs-row.preferred-width > tabs-flick.width && tabs-flick.content-x > -(lib-tabs-row.preferred-width - tabs-flick.width - 2px): Rectangle {
+                x: parent.width - 22px;
+                y: 2px;
+                width: 20px;
+                height: parent.height - 4px;
+                border-radius: HarmoniaTheme.radius-sm;
+                background: @linear-gradient(90deg, #00000000 0%, HarmoniaTheme.bg-main 95%);
+            }
+        }
+
+        // Fixed-Height Contextual Toolbar (eliminates vertical jump when switching sub-tabs)
+        sub-toolbar := Rectangle {
+            height: max(40px, round(40 * clamp(HarmoniaTheme.font-scale, 0.9, 1.3)) * 1px);
+            background: transparent;
+
+            // Sort chips for Albums (0) & Tracks (2)
+            if root.sub-tab == 0 || root.sub-tab == 2: Rectangle {
+                width: 100%;
+                height: 100%;
+                background: transparent;
+
+                sort-flick := Flickable {
+                    width: 100%;
+                    height: 100%;
+                    interactive: sort-row.preferred-width > self.width;
+                    content-width: sort-row.preferred-width;
+                    content-height: self.height;
+                    sort-row := HorizontalLayout {
+                        x: 0px;
+                        y: (parent.height - self.preferred-height) / 2;
+                        spacing: 5px;
+                        LibrarySortChip {
+                            text: HarmoniaStrings.sort_default;
+                            active: root.sort-mode == 0;
+                            clicked => { root.sort-mode = 0; root.sort-changed(0); }
+                        }
+                        LibrarySortChip {
+                            text: HarmoniaStrings.sort_title;
+                            active: root.sort-mode == 1;
+                            clicked => { root.sort-mode = 1; root.sort-changed(1); }
+                        }
+                        if root.sub-tab == 0: LibrarySortChip {
+                            text: HarmoniaStrings.sort_year;
+                            active: root.sort-mode == 2;
+                            clicked => { root.sort-mode = 2; root.sort-changed(2); }
+                        }
+                        if root.sub-tab == 0: LibrarySortChip {
+                            text: HarmoniaStrings.sort_recent;
+                            active: root.sort-mode == 3;
+                            clicked => { root.sort-mode = 3; root.sort-changed(3); }
+                        }
+                    }
+                }
+
+                if sort-row.preferred-width > sort-flick.width && sort-flick.content-x > -(sort-row.preferred-width - sort-flick.width - 2px): Rectangle {
+                    x: parent.width - 20px;
+                    y: 0px;
+                    width: 20px;
+                    height: parent.height;
+                    background: @linear-gradient(90deg, #00000000 0%, HarmoniaTheme.bg-main 95%);
+                }
+            }
+
+            // Artists summary count in same constant-height slot
+            if root.sub-tab == 1: HorizontalLayout {
+                alignment: start;
+                Text {
+                    text: HarmoniaStrings.library_tab_artists + " · " + root.artists.length;
+                    font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                    font-weight: 500;
+                    color: HarmoniaTheme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Playlists count + inline Create button in same constant-height slot
+            if root.sub-tab == 3: HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: HarmoniaStrings.library_tab_playlists + " · " + root.playlists.length;
+                    font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                    font-weight: 500;
+                    color: HarmoniaTheme.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                TouchButton {
+                    y: (parent.height - self.height) / 2;
+                    text: HarmoniaStrings.playlists_new_btn;
+                    variant: "primary";
+                    compact: true;
+                    enabled: root.is-lite || root.connected;
+                    clicked => { root.open-create-playlist(); }
+                    IconPlus {
+                        y: (parent.height - 15px) / 2;
+                        width: 15px; height: 15px;
+                        icon-color: HarmoniaTheme.text-on-accent;
+                    }
+                }
+            }
+            // Downloads summary count in same constant-height slot (Full only)
+            if !root.is-lite && root.sub-tab == 4: HorizontalLayout {
+                alignment: start;
+                Text {
+                    text: HarmoniaStrings.downloads_title + " · " + (root.active-downloads.length + root.queued-downloads.length + root.completed-downloads.length + root.failed-downloads.length);
+                    font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                    font-weight: 500;
+                    color: HarmoniaTheme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            // Empty Library State
+            if ((root.sub-tab == 0 && root.albums.length == 0)
+                || (root.sub-tab == 1 && root.artists.length == 0)
+                || (root.sub-tab == 2 && root.tracks.length == 0)) && !root.is-loading: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                x: 0px;
+                y: 4px;
+                width: 100%;
+                height: empty-box.preferred-height;
+                empty-box := VerticalLayout {
+                    padding: 24px;
+                    spacing: 8px;
+                    Text {
+                        text: HarmoniaStrings.tracks_empty_title;
+                        font-size: 16px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.is-lite ? HarmoniaStrings.lite_empty_library_body : HarmoniaStrings.tracks_empty_body;
+                        font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Sub-tab 0: Albums
+            if root.sub-tab == 0 && root.albums.length > 0: sv := ScrollView {
+                width: 100%;
+                height: 100%;
+
+                VerticalLayout {
+                    width: sv.visible-width;
+                    padding-top: 4px;
+                    padding-bottom: root.bottom-clearance;
+                    alignment: start;
+
+                    alb-grid := Rectangle {
+                        property <length> gap: 12px;
+                        property <int> cols: max(2, floor(self.width / 164px));
+                        property <length> card-w: max(120px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                        property <length> card-h: self.card-w + max(56px, round(56 * clamp(HarmoniaTheme.font-scale, 0.9, 1.35)) * 1px);
+                        property <int> rows: ceil(root.albums.length / self.cols);
+                        height: max(0px, self.rows * (self.card-h + self.gap) - self.gap);
+
+                        for alb[idx] in root.albums: MobileAlbumCard {
+                            x: mod(idx, alb-grid.cols) * (alb-grid.card-w + alb-grid.gap);
+                            y: floor(idx / alb-grid.cols) * (alb-grid.card-h + alb-grid.gap);
+                            width: alb-grid.card-w;
+                            height: alb-grid.card-h;
+                            album: alb;
+                            clicked => { root.select-album(alb.id); }
+                            play-clicked => { root.play-album(alb.id, false); }
+                        }
+                    }
+                }
+            }
+
+            // Sub-tab 1: Artists
+            if root.sub-tab == 1 && root.artists.length > 0: sv-artists := ScrollView {
+                width: 100%;
+                height: 100%;
+
+                VerticalLayout {
+                    width: sv-artists.visible-width;
+                    padding-top: 4px;
+                    padding-bottom: root.bottom-clearance;
+                    spacing: 8px;
+                    alignment: start;
+
+                    for ar in root.artists: MobileArtistRow {
+                        artist: ar;
+                        clicked => { root.select-artist(ar.id); }
+                    }
+                }
+            }
+
+            // Sub-tab 2: Tracks (virtualized via Slint ListView; sole direct `for` child; kept mounted to preserve scroll)
+            VerticalLayout {
+                visible: root.sub-tab == 2 && root.tracks.length > 0;
+                width: 100%;
+                height: 100%;
+                spacing: 0px;
+
+                tracks-list := ListView {
+                    vertical-stretch: 1;
+                    for tr[idx] in root.tracks: Rectangle {
+                        width: tracks-list.visible-width;
+                        height: idx == root.tracks.length - 1
+                            ? (max(64px, row-item.preferred-height + 2px) + trailing-clearance.height)
+                            : max(64px, row-item.preferred-height + 2px);
+                        background: transparent;
+
+                        row-item := MobileTrackRow {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            track: tr;
+                            row-index: idx;
+                            is-playing: tr.id == root.current-track-id;
+                            is-lite: root.is-lite;
+                            play-clicked => { root.play-track(tr.id); }
+                            queue-clicked => { root.queue-track(tr.id); }
+                            add-to-playlist-clicked => { root.add-to-playlist(tr.id); }
+                            quick-download-clicked => { root.quick-download-track(tr.id); }
+                            more-clicked => { root.track-more(tr.id); }
+                        }
+
+                        // Trailing scroll runway on final item so track #N clears floating MiniPlayer & BottomNav
+                        trailing-clearance := Rectangle {
+                            visible: idx == root.tracks.length - 1;
+                            y: row-item.height + 2px;
+                            width: 100%;
+                            height: root.mini-clearance;
+                            background: transparent;
+                        }
+                    }
+                }
+            }
+
+            // Sub-tab 3: Playlists
+            if root.sub-tab == 3: sv-pl-tab := ScrollView {
+                width: 100%;
+                height: 100%;
+
+                VerticalLayout {
+                    width: sv-pl-tab.visible-width;
+                    padding-top: 4px;
+                    padding-bottom: root.bottom-clearance;
+                    spacing: 12px;
+                    alignment: start;
+
+                    if root.playlist-notice != "": Rectangle {
+                        height: tab-notice-lbl.preferred-height + 12px;
+                        border-radius: HarmoniaTheme.radius-md;
+                        background: HarmoniaTheme.accent-subtle-bg;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.accent-border;
+                        tab-notice-lbl := Text {
+                            x: 10px; y: 6px;
+                            width: parent.width - 20px;
+                            text: root.playlist-notice;
+                            font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                            color: HarmoniaTheme.accent-active;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if root.playlists.length == 0: MobileGlassSurface {
+                        level: "card";
+                        corner-radius: HarmoniaTheme.radius-lg;
+                        height: pl-empty-col.preferred-height;
+                        pl-empty-col := VerticalLayout {
+                            padding: 20px;
+                            spacing: 8px;
+                            Text {
+                                text: HarmoniaStrings.playlists_empty_title;
+                                font-size: 16px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 600;
+                                color: HarmoniaTheme.text-primary;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: HarmoniaStrings.playlists_empty_body;
+                                font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                color: HarmoniaTheme.text-secondary;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if root.playlists.length > 0: pl-grid := Rectangle {
+                        property <length> gap: 12px;
+                        property <int> cols: max(2, floor(self.width / 164px));
+                        property <length> card-w: max(120px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                        property <length> card-h: self.card-w + max(56px, round(56 * clamp(HarmoniaTheme.font-scale, 0.9, 1.35)) * 1px);
+                        property <int> rows: ceil(root.playlists.length / self.cols);
+                        height: max(0px, self.rows * (self.card-h + self.gap) - self.gap);
+
+                        for pl[idx] in root.playlists: Rectangle {
+                            x: mod(idx, pl-grid.cols) * (pl-grid.card-w + pl-grid.gap);
+                            y: floor(idx / pl-grid.cols) * (pl-grid.card-h + pl-grid.gap);
+                            width: pl-grid.card-w;
+                            height: pl-grid.card-h;
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: pl-card-t.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg;
+                            inner-shadow-offset-y: 1px;
+                            inner-shadow-blur: 8px;
+                            inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+                            clip: true;
+
+                            MobileGlassRim {
+                                width: 100%; height: 100%;
+                                tier: "card";
+                                radius: parent.border-radius;
+                                active: pl-card-t.pressed;
+                            }
+
+                            pl-card-t := TouchArea {
+                                clicked => { root.select-playlist(pl.id); }
+                            }
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                Rectangle {
+                                    width: parent.width - 20px;
+                                    height: self.width;
+                                    border-radius: HarmoniaTheme.radius-sm;
+                                    background: HarmoniaTheme.bg-surface;
+                                    clip: true;
+                                    if pl.has_artwork: Image {
+                                        width: 100%; height: 100%;
+                                        source: pl.artwork;
+                                        image-fit: cover;
+                                    }
+                                    if !pl.has_artwork: IconPlaylist {
+                                        x: (parent.width - 32px) / 2;
+                                        y: (parent.height - 32px) / 2;
+                                        width: 32px; height: 32px;
+                                        icon-color: HarmoniaTheme.accent-active;
+                                    }
+                                    MobileGlassRim {
+                                        width: 100%; height: 100%;
+                                        tier: "card";
+                                        radius: parent.border-radius;
+                                        show-sheen: false;
+                                    }
+                                    Rectangle {
+                                        visible: pl.track_count > 0;
+                                        x: parent.width - 42px;
+                                        y: parent.height - 42px;
+                                        width: 36px; height: 36px;
+                                        border-radius: 18px;
+                                        background: pl-play-t.pressed ? HarmoniaTheme.accent-pressed : HarmoniaTheme.accent-primary;
+                                        drop-shadow-blur: 10px;
+                                        drop-shadow-offset-y: 3px;
+                                        drop-shadow-color: HarmoniaTheme.shadow-card;
+                                        pl-play-t := TouchArea {
+                                            clicked => { root.play-playlist(pl.id); }
+                                        }
+                                        IconPlay {
+                                            x: (parent.width - 14px) / 2 + 1px;
+                                            y: (parent.height - 14px) / 2;
+                                            width: 14px; height: 14px;
+                                            icon-color: HarmoniaTheme.text-on-accent;
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text {
+                                        text: pl.name;
+                                        font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                        font-weight: 600;
+                                        color: HarmoniaTheme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: pl.track_count_label;
+                                        font-size: 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                        color: HarmoniaTheme.text-secondary;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sub-tab 4: Dedicated Downloads View (Android Full only)
+            if !root.is-lite && root.sub-tab == 4: DownloadsView {
+                width: 100%;
+                height: 100%;
+                active-downloads: root.active-downloads;
+                queued-downloads: root.queued-downloads;
+                failed-downloads: root.failed-downloads;
+                completed-downloads: root.completed-downloads;
+                waiting-for-wifi: root.downloads-waiting-for-wifi;
+                summary-text: root.downloads-summary-text;
+                bottom-clearance: root.bottom-clearance;
+                play-track(id) => { root.play-track(id); }
+                cancel-download(id) => { root.cancel-download(id); }
+                retry-download(id) => { root.retry-download(id); }
+                remove-download(id) => { root.remove-download(id); }
+                retry-all-failed => { root.retry-all-failed-downloads(); }
+                cancel-all-queued => { root.cancel-all-queued-downloads(); }
+            }
+        }
+    }
+
+    // ---- Album Details View ----
+    Rectangle {
+        visible: root.selected-album-id != "";
+        x: root.selected-album-id != "" ? 0px : HarmoniaTheme.motion-slide-md;
+        opacity: root.selected-album-id != "" ? 1.0 : 0.0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        animate x { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+        sv-alb := ScrollView {
+            width: 100%;
+            height: 100%;
+
+        VerticalLayout {
+            property <bool> stack-hero: sv-alb.visible-width < 360px || (sv-alb.visible-width < 430px && HarmoniaTheme.font-scale >= 1.25);
+            width: sv-alb.visible-width;
+            padding-top: root.top-clearance;
+            padding-left: HarmoniaTheme.space-lg;
+            padding-right: HarmoniaTheme.space-lg;
+            padding-bottom: root.bottom-clearance;
+            spacing: HarmoniaTheme.space-md;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: start;
+                TouchButton {
+                    text: HarmoniaStrings.back;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.back-to-albums(); }
+                    IconBack {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                }
+            }
+
+            if stack-hero: VerticalLayout {
+                spacing: 12px;
+                alignment: start;
+
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: min(148px, max(96px, sv-alb.visible-width - 64px));
+                    height: self.width;
+                    border-radius: HarmoniaTheme.radius-md;
+                    background: HarmoniaTheme.surface-card;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 6px;
+                    drop-shadow-color: HarmoniaTheme.shadow-card;
+                    clip: true;
+
+                    if root.selected-album.has_artwork: Image {
+                        width: 100%; height: 100%;
+                        source: root.selected-album.artwork;
+                        image-fit: cover;
+                    }
+                    if !root.selected-album.has_artwork: IconTracks {
+                        x: (parent.width - 36px) / 2;
+                        y: (parent.height - 36px) / 2;
+                        width: 36px; height: 36px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                    MobileGlassRim {
+                        width: 100%; height: 100%;
+                        tier: "card";
+                        radius: parent.border-radius;
+                        show-sheen: false;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: root.selected-album.title;
+                        font-size: 20px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 700;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: stack-artist-lbl.preferred-height;
+                        stack-artist-lbl := Text {
+                            width: parent.width;
+                            text: root.selected-album.artist != "" ? root.selected-album.artist : HarmoniaStrings.unknown_artist;
+                            font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            font-weight: 600;
+                            color: root.selected-album.artist_id != ""
+                                ? (stack-art-touch.pressed ? HarmoniaTheme.accent-pressed : HarmoniaTheme.accent-active)
+                                : HarmoniaTheme.text-secondary;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        stack-art-touch := TouchArea {
+                            enabled: root.selected-album.artist_id != "";
+                            clicked => {
+                                if root.selected-album.artist_id != "" {
+                                    root.select-artist(root.selected-album.artist_id);
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.selected-album.year_label
+                            + (root.selected-album.year_label != "" && root.selected-album.track_count_label != "" ? " · " : "")
+                            + root.selected-album.track_count_label;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if !stack-hero: HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+
+                Rectangle {
+                    width: min(128px, max(96px, sv-alb.visible-width * 0.30));
+                    height: self.width;
+                    border-radius: HarmoniaTheme.radius-md;
+                    background: HarmoniaTheme.surface-card;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 6px;
+                    drop-shadow-color: HarmoniaTheme.shadow-card;
+                    clip: true;
+
+                    if root.selected-album.has_artwork: Image {
+                        width: 100%; height: 100%;
+                        source: root.selected-album.artwork;
+                        image-fit: cover;
+                    }
+                    if !root.selected-album.has_artwork: IconTracks {
+                        x: (parent.width - 36px) / 2;
+                        y: (parent.height - 36px) / 2;
+                        width: 36px; height: 36px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                    MobileGlassRim {
+                        width: 100%; height: 100%;
+                        tier: "card";
+                        radius: parent.border-radius;
+                        show-sheen: false;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: root.selected-album.title;
+                        font-size: 20px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 700;
+                        color: HarmoniaTheme.text-primary;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: alb-artist-lbl.preferred-height;
+                        alb-artist-lbl := Text {
+                            width: parent.width;
+                            text: root.selected-album.artist != "" ? root.selected-album.artist : HarmoniaStrings.unknown_artist;
+                            font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            font-weight: 600;
+                            color: root.selected-album.artist_id != ""
+                                ? (alb-art-touch.pressed ? HarmoniaTheme.accent-pressed : HarmoniaTheme.accent-active)
+                                : HarmoniaTheme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        alb-art-touch := TouchArea {
+                            enabled: root.selected-album.artist_id != "";
+                            clicked => {
+                                if root.selected-album.artist_id != "" {
+                                    root.select-artist(root.selected-album.artist_id);
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.selected-album.year_label
+                            + (root.selected-album.year_label != "" && root.selected-album.track_count_label != "" ? " · " : "")
+                            + root.selected-album.track_count_label;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                TouchButton {
+                    text: HarmoniaStrings.album_play;
+                    variant: "primary";
+                    clicked => { root.play-album(root.selected-album-id, false); }
+                    IconPlay {
+                        y: (parent.height - 15px) / 2;
+                        width: 15px; height: 15px;
+                        icon-color: HarmoniaTheme.text-on-accent;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    TouchButton {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.album_shuffle;
+                        variant: "secondary";
+                        compact: true;
+                        clicked => { root.play-album(root.selected-album-id, true); }
+                        IconShuffle {
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.accent-active;
+                        }
+                    }
+                    TouchButton {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.album_add_queue;
+                        variant: "secondary";
+                        compact: true;
+                        clicked => { root.queue-album(root.selected-album-id); }
+                        IconPlus {
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.accent-active;
+                        }
+                    }
+                }
+                if !root.is-lite: HorizontalLayout {
+                    spacing: 8px;
+                    TouchButton {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.album_download;
+                        variant: "secondary";
+                        compact: true;
+                        enabled: root.album-tracks.length > 0;
+                        clicked => { root.download-album(root.selected-album-id); }
+                        IconDownload {
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.accent-active;
+                        }
+                    }
+                    if root.album-download-active: TouchButton {
+                        text: HarmoniaStrings.batch_download_cancel_btn;
+                        variant: "danger";
+                        compact: true;
+                        clicked => { root.cancel-album-download(root.selected-album-id); }
+                        IconClose {
+                            y: (parent.height - 14px) / 2;
+                            width: 14px; height: 14px;
+                            icon-color: HarmoniaTheme.status-error;
+                        }
+                    }
+                }
+                if !root.is-lite && (root.album-download-summary != "" || root.album-download-active): VerticalLayout {
+                    spacing: 4px;
+                    if root.album-download-summary != "": Text {
+                        text: root.album-download-summary;
+                        font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                        color: root.album-download-active ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    if root.album-download-active: Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: HarmoniaTheme.glass-chip-bg;
+                        clip: true;
+                        Rectangle {
+                            x: 0px; y: 0px;
+                            width: max(6px, parent.width * clamp(root.album-download-progress, 0.02, 1.0));
+                            height: parent.height;
+                            border-radius: 2px;
+                            background: HarmoniaTheme.accent-primary;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+            for tr[idx] in root.album-tracks: MobileTrackRow {
+                track: tr;
+                row-index: idx;
+                show-artwork: false;
+                show-number: true;
+                clickable-artists: true;
+                is-playing: tr.id == root.current-track-id;
+                is-lite: root.is-lite;
+                play-clicked => { root.play-track(tr.id); }
+                queue-clicked => { root.queue-track(tr.id); }
+                add-to-playlist-clicked => { root.add-to-playlist(tr.id); }
+                quick-download-clicked => { root.quick-download-track(tr.id); }
+                artist-clicked(aid) => { root.select-artist(aid); }
+                more-clicked => { root.track-more(tr.id); }
+            }
+        }
+        }
+    }
+
+    // ---- Artist Details View ----
+    Rectangle {
+        visible: root.artist-detail-active;
+        x: root.artist-detail-active ? 0px : HarmoniaTheme.motion-slide-md;
+        opacity: root.artist-detail-active ? 1.0 : 0.0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        animate x { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+        sv-art := ScrollView {
+            width: 100%;
+            height: 100%;
+
+        VerticalLayout {
+            width: sv-art.visible-width;
+            padding-top: root.top-clearance;
+            padding-left: HarmoniaTheme.space-lg;
+            padding-right: HarmoniaTheme.space-lg;
+            padding-bottom: root.bottom-clearance;
+            spacing: HarmoniaTheme.space-md;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: start;
+                TouchButton {
+                    text: HarmoniaStrings.back;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.back-to-artists(); }
+                    IconBack {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+                Rectangle {
+                    width: 86px;
+                    height: 86px;
+                    border-radius: 43px;
+                    background: HarmoniaTheme.surface-card;
+                    drop-shadow-blur: 14px;
+                    drop-shadow-offset-y: 4px;
+                    drop-shadow-color: HarmoniaTheme.shadow-card;
+                    clip: true;
+
+                    if root.selected-artist.has_artwork: Image {
+                        width: 100%; height: 100%;
+                        source: root.selected-artist.artwork;
+                        image-fit: cover;
+                    }
+                    if !root.selected-artist.has_artwork: IconArtists {
+                        x: (parent.width - 32px) / 2;
+                        y: (parent.height - 32px) / 2;
+                        width: 32px; height: 32px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                    MobileGlassRim {
+                        width: 100%; height: 100%;
+                        tier: "card";
+                        radius: 43px;
+                        show-sheen: false;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: root.selected-artist.name;
+                        font-size: 21px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 700;
+                        color: HarmoniaTheme.text-primary;
+                        wrap: word-wrap;
+                    }
+                    if root.selected-artist.stats_label != "": Text {
+                        text: root.selected-artist.stats_label;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.artist-albums.length > 0 || root.artist-tracks.length > 0: TouchButton {
+                text: HarmoniaStrings.artist_play;
+                variant: "primary";
+                clicked => { root.play-artist(root.selected-artist-id); }
+                IconPlay {
+                    y: (parent.height - 15px) / 2;
+                    width: 15px; height: 15px;
+                    icon-color: HarmoniaTheme.text-on-accent;
+                }
+            }
+
+            if root.artist-albums.length > 0: VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: HarmoniaStrings.artist_albums;
+                    font-size: 17px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+                art-alb-grid := Rectangle {
+                    property <length> gap: 12px;
+                    property <int> cols: max(2, floor(self.width / 164px));
+                    property <length> card-w: max(120px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                    property <length> card-h: self.card-w + max(56px, round(56 * clamp(HarmoniaTheme.font-scale, 0.9, 1.35)) * 1px);
+                    property <int> rows: ceil(root.artist-albums.length / self.cols);
+                    height: max(0px, self.rows * (self.card-h + self.gap) - self.gap);
+                    for alb[idx] in root.artist-albums: MobileAlbumCard {
+                        x: mod(idx, art-alb-grid.cols) * (art-alb-grid.card-w + art-alb-grid.gap);
+                        y: floor(idx / art-alb-grid.cols) * (art-alb-grid.card-h + art-alb-grid.gap);
+                        width: art-alb-grid.card-w;
+                        height: art-alb-grid.card-h;
+                        album: alb;
+                        clicked => { root.select-album(alb.id); }
+                        play-clicked => { root.play-album(alb.id, false); }
+                    }
+                }
+            }
+
+            if root.artist-tracks.length > 0: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: HarmoniaStrings.artist_additional_tracks;
+                    font-size: 17px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+                for tr[idx] in root.artist-tracks: MobileTrackRow {
+                    track: tr;
+                    row-index: idx;
+                    is-playing: tr.id == root.current-track-id;
+                    is-lite: root.is-lite;
+                    play-clicked => { root.play-track(tr.id); }
+                    queue-clicked => { root.queue-track(tr.id); }
+                    add-to-playlist-clicked => { root.add-to-playlist(tr.id); }
+                    quick-download-clicked => { root.quick-download-track(tr.id); }
+                    more-clicked => { root.track-more(tr.id); }
+                }
+            }
+        }
+        }
+    }
+
+    // ---- Playlist Details View ----
+    Rectangle {
+        visible: root.playlist-detail-active;
+        x: root.playlist-detail-active ? 0px : HarmoniaTheme.motion-slide-md;
+        opacity: root.playlist-detail-active ? 1.0 : 0.0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        animate x { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+        sv-pl := ScrollView {
+            width: 100%;
+            height: 100%;
+
+        VerticalLayout {
+            property <bool> stack-hero: sv-pl.visible-width < 360px || (sv-pl.visible-width < 430px && HarmoniaTheme.font-scale >= 1.25);
+            width: sv-pl.visible-width;
+            padding-top: root.top-clearance;
+            padding-left: HarmoniaTheme.space-lg;
+            padding-right: HarmoniaTheme.space-lg;
+            padding-bottom: root.bottom-clearance;
+            spacing: HarmoniaTheme.space-md;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: start;
+                TouchButton {
+                    text: HarmoniaStrings.back;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.back-to-playlists(); }
+                    IconBack {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                }
+            }
+
+            if stack-hero: VerticalLayout {
+                spacing: 12px;
+                alignment: start;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: min(148px, max(96px, sv-pl.visible-width - 64px));
+                    height: self.width;
+                    border-radius: HarmoniaTheme.radius-md;
+                    background: HarmoniaTheme.surface-card;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 6px;
+                    drop-shadow-color: HarmoniaTheme.shadow-card;
+                    clip: true;
+                    if root.selected-playlist.has_artwork: Image {
+                        width: 100%; height: 100%;
+                        source: root.selected-playlist.artwork;
+                        image-fit: cover;
+                    }
+                    if !root.selected-playlist.has_artwork: IconPlaylist {
+                        x: (parent.width - 36px) / 2;
+                        y: (parent.height - 36px) / 2;
+                        width: 36px; height: 36px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                    MobileGlassRim {
+                        width: 100%; height: 100%;
+                        tier: "card";
+                        radius: parent.border-radius;
+                        show-sheen: false;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: root.selected-playlist.name;
+                        font-size: 20px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 700;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.selected-playlist.description != "": Text {
+                        text: root.selected-playlist.description;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.selected-playlist.track_count_label;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            if !stack-hero: HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                Rectangle {
+                    width: min(124px, max(92px, sv-pl.visible-width * 0.28));
+                    height: self.width;
+                    border-radius: HarmoniaTheme.radius-md;
+                    background: HarmoniaTheme.surface-card;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 6px;
+                    drop-shadow-color: HarmoniaTheme.shadow-card;
+                    clip: true;
+                    if root.selected-playlist.has_artwork: Image {
+                        width: 100%; height: 100%;
+                        source: root.selected-playlist.artwork;
+                        image-fit: cover;
+                    }
+                    if !root.selected-playlist.has_artwork: IconPlaylist {
+                        x: (parent.width - 36px) / 2;
+                        y: (parent.height - 36px) / 2;
+                        width: 36px; height: 36px;
+                        icon-color: HarmoniaTheme.accent-active;
+                    }
+                    MobileGlassRim {
+                        width: 100%; height: 100%;
+                        tier: "card";
+                        radius: parent.border-radius;
+                        show-sheen: false;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: root.selected-playlist.name;
+                        font-size: 20px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 700;
+                        color: HarmoniaTheme.text-primary;
+                        wrap: word-wrap;
+                    }
+                    if root.selected-playlist.description != "": Text {
+                        text: root.selected-playlist.description;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.selected-playlist.track_count_label;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    TouchButton {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.playlist_play;
+                        variant: "primary";
+                        enabled: root.selected-playlist.track_count > 0;
+                        clicked => { root.play-playlist(root.selected-playlist-id); }
+                        IconPlay {
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.text-on-accent;
+                        }
+                    }
+                    TouchButton {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.playlist_add_queue;
+                        variant: "secondary";
+                        enabled: root.selected-playlist.track_count > 0;
+                        clicked => { root.queue-playlist(root.selected-playlist-id); }
+                        IconPlus {
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.accent-active;
+                        }
+                    }
+                }
+                if !root.is-lite: HorizontalLayout {
+                    spacing: 8px;
+                    TouchButton {
+                        horizontal-stretch: 1;
+                        text: HarmoniaStrings.playlist_download;
+                        variant: "secondary";
+                        compact: true;
+                        enabled: root.selected-playlist.track_count > 0;
+                        clicked => { root.download-playlist(root.selected-playlist-id); }
+                        IconDownload {
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.accent-active;
+                        }
+                    }
+                    if root.playlist-download-active: TouchButton {
+                        text: HarmoniaStrings.batch_download_cancel_btn;
+                        variant: "danger";
+                        compact: true;
+                        clicked => { root.cancel-playlist-download(root.selected-playlist-id); }
+                        IconClose {
+                            y: (parent.height - 14px) / 2;
+                            width: 14px; height: 14px;
+                            icon-color: HarmoniaTheme.status-error;
+                        }
+                    }
+                }
+                if !root.is-lite && (root.playlist-download-summary != "" || root.playlist-download-active): VerticalLayout {
+                    spacing: 4px;
+                    if root.playlist-download-summary != "": Text {
+                        text: root.playlist-download-summary;
+                        font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                        color: root.playlist-download-active ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    if root.playlist-download-active: Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: HarmoniaTheme.glass-chip-bg;
+                        clip: true;
+                        Rectangle {
+                            x: 0px; y: 0px;
+                            width: max(6px, parent.width * clamp(root.playlist-download-progress, 0.02, 1.0));
+                            height: parent.height;
+                            border-radius: 2px;
+                            background: HarmoniaTheme.accent-primary;
+                        }
+                    }
+                }
+                Flickable {
+                    height: max(42px, pl-edit-btns.preferred-height);
+                    interactive: pl-edit-btns.preferred-width > self.width;
+                    content-width: max(self.width, pl-edit-btns.preferred-width);
+                    content-height: self.height;
+                    pl-edit-btns := HorizontalLayout {
+                        x: 0px; y: 0px;
+                        width: max(parent.width, self.preferred-width);
+                        spacing: 8px;
+                        TouchButton {
+                            text: HarmoniaStrings.playlist_rename_btn;
+                            variant: "secondary";
+                            compact: true;
+                            enabled: root.is-lite || root.connected;
+                            clicked => { root.open-rename-playlist(root.selected-playlist-id); }
+                            IconEdit {
+                                y: (parent.height - 14px) / 2;
+                                width: 14px; height: 14px;
+                                icon-color: HarmoniaTheme.text-secondary;
+                            }
+                        }
+                        TouchButton {
+                            text: HarmoniaStrings.playlist_cover_btn;
+                            variant: "secondary";
+                            compact: true;
+                            enabled: root.is-lite || root.connected;
+                            clicked => { root.open-playlist-cover(root.selected-playlist-id); }
+                            IconPlaylist {
+                                y: (parent.height - 14px) / 2;
+                                width: 14px; height: 14px;
+                                icon-color: HarmoniaTheme.accent-active;
+                            }
+                        }
+                        TouchButton {
+                            text: HarmoniaStrings.playlist_delete_btn;
+                            variant: "danger";
+                            compact: true;
+                            enabled: root.is-lite || root.connected;
+                            clicked => { root.open-delete-playlist(root.selected-playlist-id); }
+                            IconTrash {
+                                y: (parent.height - 14px) / 2;
+                                width: 14px; height: 14px;
+                                icon-color: HarmoniaTheme.status-error;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.playlist-notice != "": Rectangle {
+                height: pl-notice-lbl.preferred-height + 12px;
+                border-radius: HarmoniaTheme.radius-md;
+                background: HarmoniaTheme.accent-subtle-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.accent-border;
+                pl-notice-lbl := Text {
+                    x: 10px; y: 6px;
+                    width: parent.width - 20px;
+                    text: root.playlist-notice;
+                    font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                    color: HarmoniaTheme.accent-active;
+                    wrap: word-wrap;
+                }
+            }
+
+            Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+            if root.playlist-tracks.length == 0: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-md;
+                height: pl-empty-tracks.preferred-height;
+                pl-empty-tracks := VerticalLayout {
+                    padding: 20px;
+                    spacing: 6px;
+                    Text {
+                        text: HarmoniaStrings.playlist_empty_tracks_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: HarmoniaStrings.playlist_empty_tracks_hint;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            for tr[idx] in root.playlist-tracks: Rectangle {
+                height: max(64px, pl-tr-row.preferred-height + 10px);
+                border-radius: HarmoniaTheme.radius-md;
+                background: tr.is_current
+                    ? HarmoniaTheme.accent-subtle-bg
+                    : (tr-play-t.pressed && tr.is_available ? HarmoniaTheme.glass-card-hover-bg : transparent);
+                opacity: tr.is_available ? 1.0 : 0.62;
+                clip: true;
+
+                if tr.is_current: MobileGlassRim {
+                    width: 100%; height: 100%;
+                    tier: "card";
+                    radius: parent.border-radius;
+                    accent: true;
+                }
+
+                tr-play-t := TouchArea {
+                    enabled: tr.is_available;
+                    clicked => {
+                        if tr.is_available {
+                            root.play-track(tr.track_id);
+                        }
+                    }
+                }
+
+                pl-tr-row := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 4px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 4px;
+
+                    Rectangle {
+                        y: (parent.height - 42px) / 2;
+                        width: 42px; height: 42px;
+                        border-radius: HarmoniaTheme.radius-sm;
+                        background: HarmoniaTheme.surface-card;
+                        clip: true;
+                        if tr.has_artwork: Image {
+                            width: 100%; height: 100%;
+                            source: tr.artwork;
+                            image-fit: cover;
+                        }
+                        if !tr.has_artwork: IconTracks {
+                            x: (parent.width - 18px) / 2;
+                            y: (parent.height - 18px) / 2;
+                            width: 18px; height: 18px;
+                            icon-color: tr.is_current ? HarmoniaTheme.accent-active : HarmoniaTheme.text-muted;
+                        }
+                        MobileGlassRim {
+                            width: 100%; height: 100%;
+                            tier: "card";
+                            radius: parent.border-radius;
+                            show-sheen: false;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: tr.title;
+                            font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            font-weight: tr.is_current ? 600 : 500;
+                            color: tr.is_current ? HarmoniaTheme.accent-active : HarmoniaTheme.text-primary;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: tr.artist != "" ? tr.artist : HarmoniaStrings.unknown_artist;
+                                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                                color: HarmoniaTheme.text-secondary;
+                                overflow: elide;
+                            }
+                            if !tr.is_available: Rectangle {
+                                height: 18px;
+                                width: unavail-badge-t.preferred-width + 8px;
+                                border-radius: 9px;
+                                background: HarmoniaTheme.status-warning-bg;
+                                border-width: 1px;
+                                border-color: HarmoniaTheme.status-warning;
+                                unavail-badge-t := Text {
+                                    x: 4px; y: (parent.height - self.height) / 2;
+                                    text: HarmoniaStrings.playlist_unavailable_badge;
+                                    font-size: 10px;
+                                    font-weight: 600;
+                                    color: HarmoniaTheme.status-warning;
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.is-lite && tr.is_available: TouchIconButton {
+                        y: (parent.height - 36px) / 2;
+                        size: 36px;
+                        label: tr.download_state == "downloaded"
+                            ? HarmoniaStrings.download_state_downloaded
+                            : ((tr.download_state == "downloading" || tr.download_state == "queued")
+                                ? HarmoniaStrings.download_cancel
+                                : (tr.download_state == "failed" ? HarmoniaStrings.download_retry : HarmoniaStrings.download_action));
+                        clicked => { root.quick-download-track(tr.track_id); }
+
+                        if tr.download_state == "downloaded": IconCheck {
+                            x: (parent.width - 15px) / 2;
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.accent-active;
+                        }
+                        if tr.download_state == "downloading" || tr.download_state == "queued": IconClose {
+                            x: (parent.width - 14px) / 2;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px; height: 14px;
+                            icon-color: tr.download_state == "downloading" ? HarmoniaTheme.accent-primary : HarmoniaTheme.status-warning;
+                        }
+                        if tr.download_state == "failed": IconRefresh {
+                            x: (parent.width - 14px) / 2;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px; height: 14px;
+                            icon-color: HarmoniaTheme.status-warning;
+                        }
+                        if tr.download_state == "" || tr.download_state == "cancelled": IconDownload {
+                            x: (parent.width - 15px) / 2;
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: HarmoniaTheme.text-secondary;
+                        }
+                    }
+
+                    TouchIconButton {
+                        y: (parent.height - 36px) / 2;
+                        size: 36px;
+                        enabled: (root.is-lite || root.connected) && idx > 0;
+                        label: HarmoniaStrings.playlist_move_up;
+                        clicked => { root.move-playlist-track(tr.entry_id, -1); }
+                        IconArrowUp {
+                            x: (parent.width - 15px) / 2;
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: ((root.is-lite || root.connected) && idx > 0) ? HarmoniaTheme.text-secondary : HarmoniaTheme.text-muted;
+                        }
+                    }
+                    TouchIconButton {
+                        y: (parent.height - 36px) / 2;
+                        size: 36px;
+                        enabled: (root.is-lite || root.connected) && (idx + 1 < root.playlist-tracks.length);
+                        label: HarmoniaStrings.playlist_move_down;
+                        clicked => { root.move-playlist-track(tr.entry_id, 1); }
+                        IconArrowDown {
+                            x: (parent.width - 15px) / 2;
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: ((root.is-lite || root.connected) && (idx + 1 < root.playlist-tracks.length)) ? HarmoniaTheme.text-secondary : HarmoniaTheme.text-muted;
+                        }
+                    }
+                    TouchIconButton {
+                        y: (parent.height - 36px) / 2;
+                        size: 36px;
+                        enabled: root.is-lite || root.connected;
+                        label: HarmoniaStrings.playlist_remove_track;
+                        clicked => { root.remove-playlist-track(tr.entry_id); }
+                        IconTrash {
+                            x: (parent.width - 15px) / 2;
+                            y: (parent.height - 15px) / 2;
+                            width: 15px; height: 15px;
+                            icon-color: (root.is-lite || root.connected) ? HarmoniaTheme.status-error : HarmoniaTheme.text-muted;
+                        }
+                    }
+                }
+
+                if !root.is-lite && (tr.download_state == "downloading" || tr.download_state == "queued"): Rectangle {
+                    x: 8px;
+                    y: parent.height - 3px;
+                    width: max(8px, (parent.width - 16px) * clamp(tr.download_progress, 0.05, 1.0));
+                    height: 2px;
+                    border-radius: 1px;
+                    background: tr.download_state == "downloading" ? HarmoniaTheme.accent-primary : HarmoniaTheme.status-warning;
+                }
+            }
+        }
+        }
+    }
+}

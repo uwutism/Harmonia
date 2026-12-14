@@ -1,0 +1,130 @@
+// Shared UI data models for Harmonia Desktop
+
+export struct AlbumItem {
+    id: string,
+    title: string,
+    artist: string,
+    artist_id: string,
+    description: string,
+    year_label: string,
+    track_count_label: string,
+    artwork: image,
+    has_artwork: bool,
+}
+
+export struct AlbumGroupItem {
+    key: string,
+    title: string,
+    artist_id: string,
+    count_label: string,
+    albums: [AlbumItem],
+}
+
+export struct ArtistItem {
+    id: string,
+    name: string,
+    bio: string,
+    album_count_label: string,
+    track_count_label: string,
+    stats_label: string,
+    artwork: image,
+    has_artwork: bool,
+}
+
+export struct ArtistCreditItem {
+    id: string,
+    name: string,
+}
+
+export struct TrackItem {
+    id: string,
+    title: string,
+    artist: string,
+    artist_id: string,
+    album: string,
+    album_id: string,
+    duration_ms: int,
+    duration_label: string,
+    format_label: string,
+    track_number: int,
+    is_playing: bool,
+    artwork: image,
+    has_artwork: bool,
+}
+
+export struct QueueItem {
+    index: int,
+    track_id: string,
+    title: string,
+    artist: string,
+    duration_label: string,
+    is_current: bool,
+}
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    device_type: string,
+    last_seen: string,
+    is_revoked: bool,
+}
+
+export struct PendingRequestItem {
+    id: string,
+    device_name: string,
+    device_type: string,
+    created_at: string,
+}
+
+export struct DiscoveredServerItem {
+    server_id: string,
+    server_name: string,
+    primary_url: string,
+    endpoints_label: string,
+}
+
+export struct LanguageOption {
+    code: string,
+    label: string,
+}
+
+export struct ThemePaletteItem {
+    id: string,
+    name: string,
+    description: string,
+    accent_hex: string,
+    bg_hex: string,
+    accent_color: color,
+    bg_color: color,
+    surface_color: color,
+    text_color: color,
+    is_light: bool,
+    material_mode: string,
+    is_builtin: bool,
+    is_active: bool,
+}
+
+export struct PlaylistItem {
+    id: string,
+    name: string,
+    description: string,
+    revision: int,
+    track_count: int,
+    track_count_label: string,
+    has_artwork: bool,
+    artwork: image,
+}
+
+export struct PlaylistTrackItem {
+    entry_id: string,
+    track_id: string,
+    title: string,
+    artist: string,
+    album: string,
+    duration_label: string,
+    position: int,
+    is_available: bool,
+    is_current: bool,
+    has_artwork: bool,
+    artwork: image,
+}

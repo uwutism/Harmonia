@@ -1,0 +1,122 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { IconSearch, IconClose } from "icons.slint";
+
+export component GlassInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: HarmoniaStrings.input_default_placeholder;
+    in property <bool> show-search-icon: false;
+    in property <bool> show-clear: true;
+    in property <bool> password: false;
+    in property <length> control-height: 36px;
+
+    callback edited(string);
+    callback accepted(string);
+    callback cleared();
+
+    public function focus-field() {
+        input.focus();
+    }
+
+    height: root.control-height;
+    border-radius: HarmoniaTheme.radius-input;
+    background: input.has-focus
+        ? HarmoniaTheme.glass-input-focus-bg
+        : (hover-area.has-hover ? HarmoniaTheme.glass-card-bg : HarmoniaTheme.glass-input-bg);
+    border-width: input.has-focus ? 1.5px : 1px;
+    border-color: input.has-focus
+        ? HarmoniaTheme.accent-focus
+        : (hover-area.has-hover ? HarmoniaTheme.border-elevated : HarmoniaTheme.border-standard);
+    inner-shadow-offset-y: 1.5px;
+    inner-shadow-blur: 8px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-recessed;
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+    animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    hover-area := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: stretch;
+
+        if root.show-search-icon: Rectangle {
+            width: 16px;
+            IconSearch {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                icon-color: input.has-focus ? HarmoniaTheme.accent-bright : (hover-area.has-hover ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-muted);
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "": Text {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                color: HarmoniaTheme.text-muted;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                text <=> root.text;
+                color: HarmoniaTheme.text-primary;
+                font-size: 13px;
+                single-line: true;
+                vertical-alignment: center;
+                input-type: root.password ? InputType.password : InputType.text;
+                selection-background-color: HarmoniaTheme.accent-subtle-bg;
+                selection-foreground-color: HarmoniaTheme.accent-highlight;
+
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+
+        if root.show-clear && root.text != "": Rectangle {
+            width: 22px;
+            Rectangle {
+                x: 0px;
+                y: (parent.height - 22px) / 2;
+                width: 22px;
+                height: 22px;
+                border-radius: 7px;
+                background: clear-touch.has-hover ? HarmoniaTheme.accent-hover-bg : transparent;
+                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                IconClose {
+                    x: (parent.width - 12px) / 2;
+                    y: (parent.height - 12px) / 2;
+                    width: 12px;
+                    height: 12px;
+                    icon-color: clear-touch.has-hover ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-muted;
+                }
+
+                clear-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.text = "";
+                        root.edited("");
+                        root.cleared();
+                    }
+                }
+            }
+        }
+    }
+}

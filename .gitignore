@@ -1,0 +1,52 @@
+# Rust / Cargo build outputs
+/target/
+target-staged/
+android/target/
+**/*.rs.bk
+*.pdb
+*.exp
+*.lib
+
+# Android / Gradle / Native build outputs & local SDK config
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/*/jniLibs/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.so
+*.keystore
+*.jks
+
+# Release staging, historical backups, and local runtime state
+builded_by_*/
+backuped_*/
+backups/
+data/
+music/
+cache/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.exe
+*.dll
+
+# Local secrets & user preference overrides (keep config.example.toml)
+server/config.toml
+.env
+.env.*
+**/preferences.json
+
+# Heavy historical screenshot dumps & local editor/agent workspace folders
+desktop/docs/screenshots/
+docs/android/screenshots/
+.agents/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

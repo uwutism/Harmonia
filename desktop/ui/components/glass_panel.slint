@@ -1,0 +1,104 @@
+import { HarmoniaTheme } from "../theme.slint";
+
+// Centralized directional gradient edge catchlight and subtle diagonal glass sheen.
+// Keeps surface separation refined without thick uniform gray outlines.
+export component GlassSpecularRim inherits Rectangle {
+    in property <string> tier: "card"; // "card" | "floating" | "modal"
+    in property <length> radius: HarmoniaTheme.radius-card;
+    in property <bool> accent: false;
+    in property <bool> hovered: false;
+    in property <bool> show-sheen: true;
+
+    private property <color> top-edge: root.tier == "modal"
+        ? HarmoniaTheme.glass-rim-modal
+        : (root.tier == "floating" ? HarmoniaTheme.border-highlight : HarmoniaTheme.glass-rim-top);
+    private property <color> mid-edge: root.accent
+        ? HarmoniaTheme.accent-border
+        : (root.hovered || root.tier != "card" ? HarmoniaTheme.glass-rim-accent : HarmoniaTheme.border-standard);
+    private property <color> sheen-col: root.tier == "card"
+        ? HarmoniaTheme.glass-sheen-card
+        : HarmoniaTheme.glass-sheen-floating;
+
+    border-radius: root.radius;
+    border-width: 1px;
+    border-color: root.accent
+        ? @linear-gradient(155deg, HarmoniaTheme.accent-border 0%, HarmoniaTheme.glass-rim-accent 50%, HarmoniaTheme.glass-rim-tail 100%)
+        : @linear-gradient(155deg, root.top-edge 0%, root.mid-edge 36%, HarmoniaTheme.glass-rim-tail 76%, HarmoniaTheme.border-subtle 100%);
+    background: root.show-sheen
+        ? @linear-gradient(148deg, root.sheen-col 0%, transparent 52%)
+        : transparent;
+}
+
+// Unified Skia Liquid Glass surface tiers:
+//   "base"     -> translucent graphite stage anchor, zero blur/shadow
+//   "card"     -> translucent tonal glass card with inner catchlight + subtle rim
+//   "elevated" -> brighter tonal glass container with subtle shadow
+//   "floating" -> real GPU backdrop-blur + inner-shadow + drop-shadow + directional rim
+//   "modal"    -> higher-blur modal/popover glass with deepened elevation
+export component GlassPanel inherits Rectangle {
+    in property <string> level: "card";
+    in property <bool> accent: false;
+    in property <bool> hovered: false;
+    in property <length> corner-radius: HarmoniaTheme.radius-card;
+    in property <bool> enable-shadow: false;
+    in property <bool> enable-blur: false;
+    in property <bool> show-sheen: true;
+
+    border-radius: root.corner-radius;
+    clip: true;
+
+    background: root.level == "base"
+        ? HarmoniaTheme.bg-stage
+        : root.level == "modal"
+            ? HarmoniaTheme.glass-modal-bg
+            : root.level == "floating"
+                ? HarmoniaTheme.glass-floating-bg
+                : root.level == "elevated"
+                    ? (root.hovered ? HarmoniaTheme.glass-hover : HarmoniaTheme.glass-elevated)
+                    : (root.accent
+                        ? HarmoniaTheme.accent-subtle-bg
+                        : (root.hovered ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg));
+
+    backdrop-blur: root.level == "modal"
+        ? HarmoniaTheme.blur-modal
+        : ((root.enable-blur || root.level == "floating") ? HarmoniaTheme.blur-floating : 0px);
+
+    inner-shadow-offset-y: root.level == "base" ? 0px : 1px;
+    inner-shadow-blur: root.level == "modal"
+        ? 16px
+        : (root.level == "floating" ? 12px : (root.level == "base" ? 0px : 8px));
+    inner-shadow-color: root.level == "base"
+        ? transparent
+        : (root.level == "modal"
+            ? HarmoniaTheme.inner-shadow-modal
+            : (root.level == "floating" ? HarmoniaTheme.inner-shadow-floating : HarmoniaTheme.inner-shadow-card));
+
+    drop-shadow-blur: root.level == "modal"
+        ? 30px
+        : ((root.enable-shadow || root.level == "floating") ? 20px : (root.level == "elevated" ? 12px : 0px));
+    drop-shadow-offset-y: root.level == "modal"
+        ? 12px
+        : ((root.enable-shadow || root.level == "floating") ? 8px : (root.level == "elevated" ? 4px : 0px));
+    drop-shadow-color: root.level == "modal" ? HarmoniaTheme.shadow-modal : HarmoniaTheme.shadow-floating;
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    if root.level != "base": GlassSpecularRim {
+        width: 100%;
+        height: 100%;
+        tier: root.level == "modal"
+            ? "modal"
+            : (root.level == "floating" ? "floating" : "card");
+        radius: root.corner-radius;
+        accent: root.accent;
+        hovered: root.hovered;
+        show-sheen: root.show-sheen;
+    }
+
+    @children
+}
+
+export component GlassDivider inherits Rectangle {
+    height: 1px;
+    background: HarmoniaTheme.border-subtle;
+}

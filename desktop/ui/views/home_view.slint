@@ -1,0 +1,389 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { AlbumItem, ArtistItem, TrackItem } from "../types.slint";
+import { GlassAlbumCard, GlassArtistCard } from "../components/glass_card.slint";
+import { GlassPanel, GlassSpecularRim } from "../components/glass_panel.slint";
+import { GlassButton, GlassIconButton } from "../components/glass_button.slint";
+import { TrackRow } from "../components/track_row.slint";
+import { IconPlay, IconTracks } from "../components/icons.slint";
+
+component QuickTile inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> artwork;
+    in property <bool> has-artwork: false;
+    in property <bool> is-playing: false;
+
+    callback clicked();
+    callback play-clicked();
+
+    property <bool> is-hovered: tile-touch.has-hover || play-touch.has-hover || key-scope.has-focus;
+
+    height: 60px;
+    border-radius: HarmoniaTheme.radius-control;
+    background: root.is-playing
+        ? HarmoniaTheme.glass-elevated
+        : (root.is-hovered ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg);
+    border-width: key-scope.has-focus ? 1.5px : 0px;
+    border-color: HarmoniaTheme.accent-focus;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 8px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.title;
+
+    animate background { duration: HarmoniaTheme.dur-hover; easing: ease-in-out; }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if ev.text == Key.Return || ev.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    tile-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    GlassSpecularRim {
+        width: 100%;
+        height: 100%;
+        radius: parent.border-radius;
+        tier: "card";
+        accent: root.is-playing;
+        hovered: root.is-hovered;
+    }
+
+    HorizontalLayout {
+        padding-right: 10px;
+        spacing: 12px;
+        alignment: stretch;
+
+        // Square edge-to-edge 60x60 artwork tile
+        Rectangle {
+            width: 60px;
+            height: 60px;
+            background: HarmoniaTheme.surface-card;
+            clip: true;
+
+            if root.has-artwork: Image {
+                width: 100%;
+                height: 100%;
+                source: root.artwork;
+                image-fit: cover;
+            }
+            if !root.has-artwork: IconTracks {
+                x: (parent.width - 18px) / 2;
+                y: (parent.height - 18px) / 2;
+                width: 18px;
+                height: 18px;
+                icon-color: root.is-playing ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-muted;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.title;
+                font-size: HarmoniaTheme.font-card-title;
+                font-weight: 600;
+                color: root.is-playing ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            y: (parent.height - 32px) / 2;
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: play-touch.pressed ? HarmoniaTheme.accent-deep : (play-touch.has-hover ? HarmoniaTheme.accent-hover : HarmoniaTheme.accent-primary);
+            opacity: (root.is-hovered || root.is-playing) ? 1.0 : 0.85;
+            animate opacity { duration: HarmoniaTheme.dur-hover; easing: ease-in-out; }
+            animate background { duration: HarmoniaTheme.dur-hover; easing: ease-in-out; }
+
+            IconPlay {
+                x: (parent.width - 13px) / 2 + 1px;
+                y: (parent.height - 13px) / 2;
+                width: 13px;
+                height: 13px;
+                icon-color: HarmoniaTheme.text-on-accent;
+            }
+
+            play-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.play-clicked(); }
+            }
+        }
+    }
+}
+
+export component HomeView inherits Rectangle {
+    in property <bool> connected: false;
+    in property <bool> is-lite: false;
+    in property <string> library-summary: "";
+    in property <string> current-track-id: "";
+    in property <string> selected-album-id: "";
+    in property <[AlbumItem]> albums: [];
+    in property <[AlbumItem]> recent-albums: [];
+    in property <[ArtistItem]> artists: [];
+    in property <[TrackItem]> recent-tracks: [];
+
+    callback select-album(string);
+    callback play-album(string);
+    callback play-track(string);
+    callback queue-track(string);
+    callback select-artist(string);
+    callback open-tab(int);
+    callback connect-clicked();
+    callback select-folder-clicked();
+    callback album-context(string, length, length);
+    callback track-context(string, length, length);
+
+    background: transparent;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            width: sv.visible-width;
+            padding-left: HarmoniaTheme.space-lg;
+            padding-right: HarmoniaTheme.space-lg;
+            padding-top: HarmoniaTheme.stage-top-inset;
+            padding-bottom: HarmoniaTheme.player-clearance;
+            spacing: HarmoniaTheme.space-lg;
+            alignment: start;
+
+            // Hero Header Row with Library Overview
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: HarmoniaTheme.space-md;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: HarmoniaStrings.home_title;
+                        font-size: HarmoniaTheme.font-page-title;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+                    Text {
+                        text: root.library-summary != ""
+                            ? root.library-summary
+                            : (root.is-lite
+                                ? HarmoniaStrings.lite_library_subtitle
+                                : (root.connected ? HarmoniaStrings.albums_empty_connected_body : HarmoniaStrings.sidebar_connect_prompt));
+                        font-size: HarmoniaTheme.font-meta;
+                        color: HarmoniaTheme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if (root.is-lite || root.connected) && root.albums.length > 0: HorizontalLayout {
+                    spacing: HarmoniaTheme.space-sm;
+                    alignment: end;
+
+                    GlassButton {
+                        text: HarmoniaStrings.home_open_albums;
+                        variant: "ghost";
+                        compact: true;
+                        clicked => { root.open-tab(2); }
+                    }
+                    GlassButton {
+                        text: HarmoniaStrings.home_open_tracks;
+                        variant: "ghost";
+                        compact: true;
+                        clicked => { root.open-tab(4); }
+                    }
+                }
+            }
+
+            // Disconnected / Lite Empty Library Onboarding State
+            if (root.is-lite || !root.connected) && root.albums.length == 0: GlassPanel {
+                level: "card";
+                height: max(180px, empty-home.preferred-height);
+
+                empty-home := VerticalLayout {
+                    alignment: center;
+                    spacing: HarmoniaTheme.space-md;
+                    padding: HarmoniaTheme.space-xl;
+
+                    Text {
+                        text: root.is-lite ? HarmoniaStrings.lite_empty_library_title : HarmoniaStrings.home_empty_title;
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.is-lite ? HarmoniaStrings.lite_empty_library_body : HarmoniaStrings.home_empty_body;
+                        font-size: HarmoniaTheme.font-body;
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        GlassButton {
+                            text: root.is-lite ? HarmoniaStrings.lite_select_folder_cta : HarmoniaStrings.connect_to_server_cta;
+                            variant: "primary";
+                            clicked => {
+                                if root.is-lite {
+                                    root.select-folder-clicked();
+                                } else {
+                                    root.connect-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 1: Quick Access (Albums + Recently Played horizontal tiles)
+            if root.albums.length > 0: VerticalLayout {
+                spacing: HarmoniaTheme.space-md;
+
+                Text {
+                    text: root.recent-tracks.length > 0 ? HarmoniaStrings.home_recent_played : HarmoniaStrings.home_quick_access;
+                    font-size: HarmoniaTheme.font-section;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+
+                // If user has recently played tracks, surface them as quick tiles cleanly; otherwise quick-launch albums
+                if root.recent-tracks.length > 0: quick-tracks-grid := Rectangle {
+                    property <length> gap: 12px;
+                    property <int> cols: self.width >= 820px ? 3 : 2;
+                    property <length> card-w: max(200px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                    property <int> shown: min(6, root.recent-tracks.length);
+                    property <int> rows: ceil(self.shown / self.cols);
+                    height: self.rows * (60px + self.gap) - self.gap;
+
+                    for tr[idx] in root.recent-tracks: QuickTile {
+                        visible: idx < quick-tracks-grid.shown;
+                        x: mod(idx, quick-tracks-grid.cols) * (quick-tracks-grid.card-w + quick-tracks-grid.gap);
+                        y: floor(idx / quick-tracks-grid.cols) * (60px + quick-tracks-grid.gap);
+                        width: quick-tracks-grid.card-w;
+                        title: tr.title;
+                        subtitle: tr.artist != "" ? (tr.artist + (tr.album != "" ? (" · " + tr.album) : "")) : tr.album;
+                        artwork: tr.artwork;
+                        has-artwork: tr.has_artwork;
+                        is-playing: tr.id == root.current-track-id;
+                        clicked => { root.play-track(tr.id); }
+                        play-clicked => { root.play-track(tr.id); }
+                    }
+                }
+
+                if root.recent-tracks.length == 0: quick-albums-grid := Rectangle {
+                    property <length> gap: 12px;
+                    property <int> cols: self.width >= 820px ? 3 : 2;
+                    property <length> card-w: max(200px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                    property <int> shown: min(6, root.albums.length);
+                    property <int> rows: ceil(self.shown / self.cols);
+                    height: self.rows * (60px + self.gap) - self.gap;
+
+                    for alb[idx] in root.albums: QuickTile {
+                        visible: idx < quick-albums-grid.shown;
+                        x: mod(idx, quick-albums-grid.cols) * (quick-albums-grid.card-w + quick-albums-grid.gap);
+                        y: floor(idx / quick-albums-grid.cols) * (60px + quick-albums-grid.gap);
+                        width: quick-albums-grid.card-w;
+                        title: alb.title;
+                        subtitle: alb.artist != "" ? alb.artist : HarmoniaStrings.unknown_artist;
+                        artwork: alb.artwork;
+                        has-artwork: alb.has_artwork;
+                        clicked => { root.select-album(alb.id); }
+                        play-clicked => { root.play-album(alb.id); }
+                    }
+                }
+            }
+
+            // Section 2: Recently Added Albums Shelf
+            if root.recent-albums.length > 0: VerticalLayout {
+                spacing: HarmoniaTheme.space-md;
+
+                Text {
+                    text: HarmoniaStrings.home_recent_albums;
+                    font-size: HarmoniaTheme.font-section;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+
+                shelf-grid := Rectangle {
+                    property <length> gap: 16px;
+                    property <int> cols: max(3, floor((self.width + self.gap) / 172px));
+                    property <length> card-w: min(176px, max(140px, (self.width - (self.cols - 1) * self.gap) / self.cols));
+                    property <length> card-h: self.card-w + 48px;
+                    property <int> shown: min(self.cols, root.recent-albums.length);
+                    height: self.card-h;
+
+                    for alb[idx] in root.recent-albums: GlassAlbumCard {
+                        visible: idx < shelf-grid.shown;
+                        x: mod(idx, shelf-grid.cols) * (shelf-grid.card-w + shelf-grid.gap);
+                        y: 0px;
+                        width: shelf-grid.card-w;
+                        height: shelf-grid.card-h;
+                        album: alb;
+                        selected: alb.id == root.selected-album-id;
+                        clicked => { root.select-album(alb.id); }
+                        play-clicked => { root.play-album(alb.id); }
+                        context-requested(mx, my) => {
+                            root.album-context(alb.id, self.absolute-position.x + mx, self.absolute-position.y + my);
+                        }
+                    }
+                }
+            }
+
+            // Section 3: Artist Shortcuts
+            if root.artists.length > 0: VerticalLayout {
+                spacing: HarmoniaTheme.space-md;
+
+                Text {
+                    text: HarmoniaStrings.home_artists_title;
+                    font-size: HarmoniaTheme.font-section;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+
+                art-grid := Rectangle {
+                    property <length> gap: 12px;
+                    property <int> cols: max(2, floor((self.width + self.gap) / 260px));
+                    property <length> card-w: max(190px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                    property <int> shown: min(4, root.artists.length);
+                    property <int> rows: ceil(self.shown / self.cols);
+                    height: self.rows * (78px + self.gap) - self.gap;
+
+                    for ar[idx] in root.artists: GlassArtistCard {
+                        visible: idx < art-grid.shown;
+                        x: mod(idx, art-grid.cols) * (art-grid.card-w + art-grid.gap);
+                        y: floor(idx / art-grid.cols) * (78px + art-grid.gap);
+                        width: art-grid.card-w;
+                        height: 78px;
+                        artist: ar;
+                        clicked => { root.select-artist(ar.id); }
+                    }
+                }
+            }
+        }
+    }
+}

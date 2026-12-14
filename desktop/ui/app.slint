@@ -1,0 +1,1472 @@
+import { HarmoniaTheme } from "theme.slint";
+import { HarmoniaStrings } from "strings.slint";
+import {
+    AlbumGroupItem,
+    AlbumItem,
+    ArtistCreditItem,
+    ArtistItem,
+    TrackItem,
+    QueueItem,
+    DeviceItem,
+    PendingRequestItem,
+    DiscoveredServerItem,
+    LanguageOption,
+    ThemePaletteItem,
+    PlaylistItem,
+    PlaylistTrackItem,
+} from "types.slint";
+import { GlassSidebar } from "components/sidebar.slint";
+import { GlassSpecularRim } from "components/glass_panel.slint";
+import { GlassTopBar } from "components/top_bar.slint";
+import { GlassPlayer } from "components/glass_player.slint";
+import { GlassQueuePanel } from "components/queue_panel.slint";
+import { GlassDialog } from "components/glass_dialog.slint";
+import { GlassContextMenu } from "components/glass_context_menu.slint";
+import { GlassButton } from "components/glass_button.slint";
+import { GlassInput } from "components/glass_input.slint";
+import {
+    GlassCreateRenamePlaylistDialog,
+    GlassDeletePlaylistDialog,
+    GlassAddToPlaylistDialog,
+    GlassPlaylistCropDialog,
+} from "components/glass_playlist_dialogs.slint";
+import { HomeView } from "views/home_view.slint";
+import { SearchView } from "views/search_view.slint";
+import { AlbumsView } from "views/albums_view.slint";
+import { TracksView } from "views/tracks_view.slint";
+import { ArtistsView } from "views/artists_view.slint";
+import { PlaylistsView } from "views/playlists_view.slint";
+import { DevicesView } from "views/devices_view.slint";
+import { SettingsView } from "views/settings_view.slint";
+import { SkiaPocView } from "views/skia_poc_view.slint";
+
+export {
+    HarmoniaTheme,
+    AlbumGroupItem,
+    AlbumItem,
+    ArtistCreditItem,
+    ArtistItem,
+    TrackItem,
+    QueueItem,
+    DeviceItem,
+    PendingRequestItem,
+    DiscoveredServerItem,
+    LanguageOption,
+    ThemePaletteItem,
+    PlaylistItem,
+    PlaylistTrackItem,
+    HarmoniaStrings,
+}
+
+export component App inherits Window {
+    // ---- Connection, Localization & Navigation State ----
+    // Tabs: 0=Home, 1=Search, 2=Albums, 3=Artists, 4=Tracks, 5=Devices, 6=Settings
+    in-out property <bool> is_lite: false;
+    in-out property <int> active_tab: 0;
+    in-out property <bool> poc_animate: false;
+    in-out property <bool> poc_modal_open: false;
+    in-out property <bool> poc_blur_enabled: true;
+    in-out property <string> current_locale: "ru";
+    in-out property <[LanguageOption]> available_languages: [];
+    in-out property <string> appearance_mode: "dark";
+    in-out property <string> reduced_motion_mode: "system";
+    in-out property <bool> effective_reduced_motion: false;
+    in-out property <string> theme_target: "accent";
+    in-out property <string> theme_hex_input: "#78BFE8";
+    in-out property <string> theme_rgb_r: "120";
+    in-out property <string> theme_rgb_g: "191";
+    in-out property <string> theme_rgb_b: "232";
+    in-out property <string> theme_palette_name: "";
+    in-out property <float> theme_picker_h: 202.0;
+    in-out property <float> theme_picker_s: 0.48;
+    in-out property <float> theme_picker_v: 0.91;
+    in-out property <color> theme_picker_hue_color: #00A6FF;
+    in-out property <color> theme_preview_swatch: #78BFE8;
+    in-out property <bool> theme_dirty: false;
+    in-out property <string> theme_error: "";
+    in-out property <[ThemePaletteItem]> theme_palettes: [];
+    in-out property <string> library_indexed_dir: "";
+    in-out property <string> library_selected_dir: "";
+    in-out property <bool> library_folder_pending_scan: false;
+    in-out property <bool> library_folder_dirty: false;
+    in-out property <bool> library_folder_picking: false;
+    in-out property <string> library_folder_error: "";
+    in-out property <bool> scan_active: false;
+    in-out property <bool> scan_cancel_requested: false;
+    in-out property <string> scan_stage_label: "";
+    in-out property <bool> scan_has_measurable_progress: false;
+    in-out property <float> scan_progress_ratio: 0.0;
+    in-out property <string> scan_errors_text: "";
+    in-out property <string> server_url: "";
+    in-out property <string> api_token: "";
+    in-out property <string> connection_state: "disconnected"; // disconnected | connecting | connected | error
+    in-out property <string> status_text: HarmoniaStrings.sidebar_server_offline;
+    in-out property <string> server_identity_label: "";
+    in-out property <[DiscoveredServerItem]> discovered_servers: [];
+    in-out property <bool> discovering_servers: false;
+    in-out property <string> discovery_status: "";
+    in-out property <string> library_summary: "";
+    in-out property <string> albums_subtitle: "";
+    in-out property <string> tracks_subtitle: "";
+    in-out property <string> artists_subtitle: "";
+    in-out property <string> search_subtitle: "";
+    in-out property <string> devices_subtitle: "";
+    in-out property <bool> is_loading: false;
+
+    // ---- Search & Library Models ----
+    in-out property <string> search_query: "";
+    in-out property <[AlbumItem]> albums: [];
+    in-out property <[AlbumGroupItem]> album_groups: [];
+    in-out property <int> album_sort_mode: 0;
+    in-out property <bool> album_sort_desc: true;
+    in-out property <bool> album_grouped_mode: false;
+    in-out property <[AlbumItem]> recent_albums: [];
+    in-out property <[AlbumItem]> quick_albums: [];
+    in-out property <[ArtistItem]> artists: [];
+    in-out property <[TrackItem]> tracks: [];
+    in-out property <[TrackItem]> recent_tracks: [];
+    in-out property <[TrackItem]> search_tracks: [];
+    in-out property <[AlbumItem]> search_albums: [];
+    in-out property <[ArtistItem]> search_artists: [];
+    in-out property <string> search_best_kind: "";
+    in-out property <string> search_best_id: "";
+    in-out property <string> search_best_title: "";
+    in-out property <string> search_best_subtitle: "";
+    in-out property <image> search_best_artwork;
+    in-out property <bool> search_best_has_artwork: false;
+
+    in-out property <string> selected_album_id: "";
+    in-out property <AlbumItem> selected_album;
+    in-out property <[TrackItem]> album_tracks: [];
+
+    in-out property <string> selected_artist_id: "";
+    in-out property <ArtistItem> selected_artist;
+    in-out property <[AlbumItem]> artist_albums: [];
+    in-out property <[TrackItem]> artist_tracks: [];
+
+    // ---- Playlists & Modal State ----
+    in-out property <[PlaylistItem]> playlists: [];
+    in-out property <string> playlists_subtitle: "";
+    in-out property <string> playlist_notice_text: "";
+    in-out property <string> selected_playlist_id: "";
+    in-out property <PlaylistItem> selected_playlist;
+    in-out property <[PlaylistTrackItem]> playlist_tracks: [];
+    in-out property <bool> playlist_edit_dialog_open: false;
+    in-out property <bool> playlist_edit_is_rename: false;
+    in-out property <string> playlist_edit_name: "";
+    in-out property <string> playlist_edit_desc: "";
+    in-out property <string> playlist_edit_error: "";
+    in-out property <bool> playlist_edit_busy: false;
+    in-out property <bool> playlist_delete_dialog_open: false;
+    in-out property <bool> playlist_delete_busy: false;
+    in-out property <bool> playlist_add_dialog_open: false;
+    in-out property <string> playlist_add_track_title: "";
+    in-out property <string> playlist_add_track_artist: "";
+    in-out property <string> playlist_add_quick_name: "";
+    in-out property <string> playlist_add_feedback: "";
+    in-out property <bool> playlist_add_feedback_error: false;
+    in-out property <bool> playlist_add_busy: false;
+    in-out property <bool> playlist_crop_dialog_open: false;
+    in-out property <image> playlist_crop_source_image;
+    in-out property <image> playlist_crop_preview_image;
+    in-out property <bool> playlist_crop_has_image: false;
+    in-out property <float> playlist_crop_x: 0.5;
+    in-out property <float> playlist_crop_y: 0.5;
+    in-out property <float> playlist_crop_scale: 1.0;
+    in-out property <string> playlist_crop_error: "";
+    in-out property <bool> playlist_crop_busy: false;
+
+    in-out property <string> selected_track_id: "";
+    in-out property <int> hover_album_index: -1;
+
+    // ---- Playback & Queue State ----
+    in-out property <string> current_track_id: "";
+    in-out property <string> current_album_id: "";
+    in-out property <string> current_track: "";
+    in-out property <string> current_artist: "";
+    in-out property <[ArtistCreditItem]> current_artists: [];
+    in-out property <string> current_format: "";
+    in-out property <image> current_artwork;
+    in-out property <bool> has_current_artwork: false;
+    in-out property <bool> playing: false;
+    in-out property <bool> paused: false;
+    in-out property <float> progress: 0.0;
+    in-out property <string> position_label: "0:00";
+    in-out property <string> duration_label: "0:00";
+    in-out property <bool> can_seek: false;
+    in-out property <float> volume: 0.85;
+    in-out property <bool> muted: false;
+    in-out property <bool> queue_open: false;
+    in-out property <[QueueItem]> queue_items: [];
+    in-out property <bool> shuffle-enabled: false;
+    in-out property <string> repeat-mode: "off";
+
+    // ---- Devices & Pairing State ----
+    in-out property <string> pairing_status: "";
+    in-out property <string> pairing_server_url: "";
+    in-out property <string> pairing_qr_warning: "";
+    in-out property <string> approval_device_id: "";
+    in-out property <string> approval_capability: "";
+    in-out property <string> approval_countdown: "";
+    in-out property <bool> approval_expiring_soon: false;
+    in-out property <bool> approval_copied: false;
+    in-out property <image> qr_image;
+    in-out property <length> qr_size: 324px;
+    in-out property <bool> show_qr: false;
+    in-out property <[DeviceItem]> devices: [];
+    in-out property <[PendingRequestItem]> pending_requests: [];
+    in-out property <int> devices_revoked_count: 0;
+    in-out property <string> devices_error: "";
+    in-out property <bool> devices_busy: false;
+    in-out property <bool> device_delete_dialog_open: false;
+    in-out property <bool> device_delete_all_mode: false;
+    in-out property <string> device_delete_target_id: "";
+    in-out property <string> device_delete_target_name: "";
+
+    // ---- Dialogs & Context Menu State ----
+    in-out property <bool> connect_dialog_open: false;
+    in-out property <bool> rename_dialog_open: false;
+    in-out property <string> rename_device_id: "";
+    in-out property <string> rename_device_name: "";
+    in-out property <bool> meta_dialog_open: false;
+    in-out property <string> meta_track_id: "";
+    in-out property <string> meta_title: "";
+    in-out property <string> meta_artists: "";
+    in-out property <string> meta_album: "";
+    in-out property <string> meta_year: "";
+    in-out property <string> meta_genre: "";
+    in-out property <bool> meta_confirm_write_step: false;
+    in-out property <bool> meta_saving: false;
+    in-out property <string> meta_error: "";
+    in-out property <string> meta_diff_summary: "";
+
+    in-out property <bool> context_menu_open: false;
+    in-out property <length> context_menu_x: 0px;
+    in-out property <length> context_menu_y: 0px;
+    in-out property <string> context_target_kind: "track"; // "track" | "album"
+    in-out property <string> context_target_id: "";
+    in-out property <string> context_target_album_id: "";
+    in-out property <string> context_target_artist_id: "";
+
+    // ---- Callbacks wired to Rust backend ----
+    callback connect();
+    callback discover_servers();
+    callback select_discovered_server(string);
+    callback disconnect_server();
+    callback refresh_library();
+    callback scan_library();
+    callback cancel_scan();
+    callback browse_library_folder();
+    callback apply_folder_and_scan();
+    callback save_library_folder_only();
+    callback revert_library_folder();
+    callback search();
+    callback select_album(string);
+    callback back_to_albums();
+    callback set_album_sort_mode(int);
+    callback toggle_album_sort_direction();
+    callback toggle_album_grouped_mode();
+    callback select_artist(string);
+    callback back_to_artists();
+    callback play_album(string);
+    callback queue_album(string);
+    callback play_artist(string);
+    callback queue_artist(string);
+    callback play_track(string);
+    callback queue_track(string);
+    callback toggle_play_pause();
+    callback stop_playback();
+    callback prev_track();
+    callback next_track();
+    callback seek_preview(float);
+    callback seek_to(float);
+    callback seek_canceled();
+    callback set_volume(float);
+    callback toggle_mute();
+    callback play_queue_index(int);
+    callback remove_queue_index(int);
+    callback clear_queue();
+    callback shuffle_toggled();
+    callback repeat_toggled();
+    callback start_pairing();
+    callback set_pairing_server_url(string);
+    callback copy_delivery_capability();
+    callback dismiss_delivery_capability();
+    callback list_devices();
+    callback approve_pairing(string);
+    callback reject_pairing(string);
+    callback revoke_device(string);
+    callback rename_device(string, string);
+    callback delete_revoked_device(string);
+    callback delete_all_revoked_devices();
+    callback prepare_context(string, string);
+    callback edit_track_metadata(string);
+    callback refresh_meta_diff();
+    callback save_track_metadata(bool);
+    callback set_locale(string);
+    callback set_appearance_mode(string);
+    callback set_reduced_motion_mode(string);
+    callback theme_target_selected(string);
+    callback theme_hsv_changed(float, float, float);
+    callback theme_hex_submitted(string);
+    callback theme_rgb_submitted(string, string, string);
+    callback theme_save();
+    callback theme_cancel_preview();
+    callback theme_reset_default();
+    callback theme_select_palette(string);
+    callback theme_save_palette(string);
+    callback theme_delete_palette(string);
+    callback select_playlist(string);
+    callback back_to_playlists();
+    callback open_create_playlist();
+    callback open_rename_playlist(string);
+    callback submit_playlist_edit();
+    callback open_delete_playlist(string);
+    callback confirm_delete_playlist();
+    callback play_playlist(string);
+    callback queue_playlist(string);
+    callback move_playlist_track(string, int);
+    callback remove_playlist_track(string);
+    callback open_add_to_playlist(string);
+    callback add_track_to_selected_playlist(string);
+    callback create_playlist_and_add(string);
+    callback open_playlist_cover_cropper(string);
+    callback pick_playlist_cover_image();
+    callback playlist_crop_changed(float, float, float);
+    callback upload_playlist_cover();
+
+    title: HarmoniaStrings.app_title;
+    icon: @image-url("assets/harmonia_logo.png");
+    preferred-width: 1366px;
+    preferred-height: 768px;
+    min-width: 1024px;
+    min-height: 660px;
+    background: HarmoniaTheme.bg-main;
+
+    property <bool> is-connected: root.connection_state == "connected";
+    property <bool> compact-layout: root.width < 1340px;
+
+    function open-album-page(album-id: string) {
+        if album-id != "" {
+            root.active_tab = 2;
+            root.select_album(album-id);
+        }
+    }
+
+    function open-artist-page(artist-id: string) {
+        if artist-id != "" {
+            root.active_tab = 3;
+            root.select_artist(artist-id);
+        }
+    }
+
+    function show-context-menu(kind: string, id: string, mx: length, my: length) {
+        root.context_target_kind = kind;
+        root.context_target_id = id;
+        root.context_target_album_id = "";
+        root.context_target_artist_id = "";
+        root.prepare_context(kind, id);
+        root.context_menu_x = mx;
+        root.context_menu_y = my;
+        root.context_menu_open = true;
+    }
+
+    // ---- Global Keyboard Shortcuts ----
+    global-keys := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(ev) => {
+            if ev.modifiers.control && (ev.text == "k" || ev.text == "K" || ev.text == "f" || ev.text == "F" || ev.text == "л" || ev.text == "Л" || ev.text == "а" || ev.text == "А") {
+                root.active_tab = 1;
+                top-bar.focus-search();
+                return accept;
+            }
+            if ev.modifiers.control && (ev.text == "q" || ev.text == "Q" || ev.text == "й" || ev.text == "Й") {
+                root.queue_open = !root.queue_open;
+                return accept;
+            }
+            if ev.text == Key.Escape {
+                if root.context_menu_open {
+                    root.context_menu_open = false;
+                    return accept;
+                }
+                if root.connect_dialog_open {
+                    root.connect_dialog_open = false;
+                    return accept;
+                }
+                if root.rename_dialog_open {
+                    root.rename_dialog_open = false;
+                    return accept;
+                }
+                if root.meta_dialog_open {
+                    if root.meta_confirm_write_step {
+                        root.meta_confirm_write_step = false;
+                    } else {
+                        root.meta_dialog_open = false;
+                    }
+                    return accept;
+                }
+                if root.playlist_crop_dialog_open {
+                    root.playlist_crop_dialog_open = false;
+                    return accept;
+                }
+                if root.playlist_add_dialog_open {
+                    root.playlist_add_dialog_open = false;
+                    return accept;
+                }
+                if root.playlist_delete_dialog_open {
+                    root.playlist_delete_dialog_open = false;
+                    return accept;
+                }
+                if root.playlist_edit_dialog_open {
+                    root.playlist_edit_dialog_open = false;
+                    return accept;
+                }
+                if root.active_tab == 2 && root.selected_album_id != "" {
+                    root.back_to_albums();
+                    return accept;
+                }
+                if root.active_tab == 3 && root.selected_artist_id != "" {
+                    root.back_to_artists();
+                    return accept;
+                }
+                if root.active_tab == 7 && root.selected_playlist_id != "" {
+                    root.back_to_playlists();
+                    return accept;
+                }
+                if root.queue_open {
+                    root.queue_open = false;
+                    return accept;
+                }
+            }
+            if ev.text == " "
+                && !root.connect_dialog_open
+                && !root.rename_dialog_open
+                && !root.meta_dialog_open
+                && !root.playlist_edit_dialog_open
+                && !root.playlist_delete_dialog_open
+                && !root.playlist_add_dialog_open
+                && !root.playlist_crop_dialog_open
+                && !root.context_menu_open
+                && root.current_track_id != ""
+            {
+                root.toggle_play_pause();
+                return accept;
+            }
+            reject
+        }
+
+        // ---- Ambient Restrained Lighting Behind Floating Liquid Glass Shell (0% idle GPU) ----
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            clip: true;
+
+            Rectangle {
+                x: -140px;
+                y: -120px;
+                width: 680px;
+                height: 520px;
+                background: @radial-gradient(circle, HarmoniaTheme.ambient-glow-primary 0%, transparent 70%);
+            }
+
+            Rectangle {
+                x: parent.width - 520px;
+                y: parent.height - 420px;
+                width: 720px;
+                height: 560px;
+                background: @radial-gradient(circle, HarmoniaTheme.ambient-glow-secondary 0%, transparent 72%);
+            }
+
+            // Upper Area: Left Library Rail (stops above floating player) + Full-Height Stage + Optional Queue Drawer
+            HorizontalLayout {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                height: parent.height - 20px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    width: root.compact-layout ? 196px : 228px;
+                    padding-bottom: 86px;
+                    min-height: 0px;
+                    animate width { duration: HarmoniaTheme.dur-panel; easing: ease-in-out; }
+
+                    GlassSidebar {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        active-tab: root.active_tab;
+                        compact: root.compact-layout;
+                        is-lite: root.is_lite;
+                        library-summary: root.library_summary;
+                        connected: root.is-connected;
+                        album-count: root.albums.length;
+                        artist-count: root.artists.length;
+                        track-count: root.tracks.length;
+                        playlist-count: root.playlists.length;
+                        quick-albums: root.quick_albums;
+                        selected-album-id: root.selected_album_id;
+                        pending-count: root.pending_requests.length;
+
+                        select-tab(tab) => {
+                            root.active_tab = tab;
+                            if !root.is_lite && tab == 5 && root.is-connected {
+                                root.list_devices();
+                            }
+                        }
+                        select-album(id) => { root.open-album-page(id); }
+                        connection-clicked => { root.connect_dialog_open = true; }
+                    }
+                }
+
+                // Single Unified Translucent Stage (scrolls smoothly beneath floating Top Bar & Bottom Player)
+                content-frame := Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    min-width: 0px;
+                    border-radius: HarmoniaTheme.radius-panel;
+                    background: HarmoniaTheme.bg-stage;
+                    clip: true;
+
+                    // Layer 0: Full-height Stage Content Stack (scrolls under frosted TopBar and Player)
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        clip: true;
+
+                        HomeView {
+                                y: root.active_tab == 0 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 0 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                library-summary: root.library_summary;
+                                current-track-id: root.current_track_id;
+                                selected-album-id: root.selected_album_id;
+                                albums: root.albums;
+                                recent-albums: root.recent_albums;
+                                artists: root.artists;
+                                recent-tracks: root.recent_tracks;
+
+                                select-album(id) => { root.open-album-page(id); }
+                                play-album(id) => { root.play_album(id); }
+                                play-track(id) => { root.play_track(id); }
+                                queue-track(id) => { root.queue_track(id); }
+                                select-artist(id) => { root.open-artist-page(id); }
+                                open-tab(t) => { root.active_tab = t; }
+                                connect-clicked => { root.connect_dialog_open = true; }
+                                select-folder-clicked => { root.active_tab = 6; root.browse_library_folder(); }
+                                album-context(id, mx, my) => { root.show-context-menu("album", id, mx, my); }
+                                track-context(id, mx, my) => { root.show-context-menu("track", id, mx, my); }
+                            }
+
+                            SearchView {
+                                y: root.active_tab == 1 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 1 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                search-query: root.search_query;
+                                search-subtitle: root.search_subtitle;
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                is-loading: root.is_loading;
+                                current-track-id: root.current_track_id;
+                                albums-subtitle: root.albums_subtitle;
+                                artists-subtitle: root.artists_subtitle;
+                                tracks-subtitle: root.tracks_subtitle;
+                                best-kind: root.search_best_kind;
+                                best-id: root.search_best_id;
+                                best-title: root.search_best_title;
+                                best-subtitle: root.search_best_subtitle;
+                                best-artwork: root.search_best_artwork;
+                                best-has-artwork: root.search_best_has_artwork;
+                                matching-tracks: root.search_tracks;
+                                matching-albums: root.search_albums;
+                                matching-artists: root.search_artists;
+
+                                play-track(id) => { root.play_track(id); }
+                                add-to-playlist(id) => { root.open_add_to_playlist(id); }
+                                select-album(id) => { root.open-album-page(id); }
+                                play-album(id) => { root.play_album(id); }
+                                select-artist(id) => { root.open-artist-page(id); }
+                                play-artist(id) => { root.play_artist(id); }
+                                open-tab(t) => { root.active_tab = t; }
+                                connect-clicked => { root.connect_dialog_open = true; }
+                                track-context(id, mx, my) => { root.show-context-menu("track", id, mx, my); }
+                                album-context(id, mx, my) => { root.show-context-menu("album", id, mx, my); }
+                            }
+
+                            AlbumsView {
+                                y: root.active_tab == 2 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 2 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                albums: root.albums;
+                                album-groups: root.album_groups;
+                                sort-mode: root.album_sort_mode;
+                                sort-desc: root.album_sort_desc;
+                                grouped-mode: root.album_grouped_mode;
+                                selected-album-id: root.selected_album_id;
+                                selected-album: root.selected_album;
+                                album-tracks: root.album_tracks;
+                                current-track-id: root.current_track_id;
+                                selected-track-id <=> root.selected_track_id;
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                hover-album-index: root.hover_album_index;
+                                subtitle: root.albums_subtitle;
+
+                                select-album(id) => { root.select_album(id); }
+                                select-artist(aid) => { root.open-artist-page(aid); }
+                                back-to-albums => { root.back_to_albums(); }
+                                set-sort-mode(mode) => { root.set_album_sort_mode(mode); }
+                                toggle-sort-direction => { root.toggle_album_sort_direction(); }
+                                toggle-grouped-mode => { root.toggle_album_grouped_mode(); }
+                                play-album(id) => { root.play_album(id); }
+                                queue-album(id) => { root.queue_album(id); }
+                                play-track(id) => { root.play_track(id); }
+                                add-to-playlist(id) => { root.open_add_to_playlist(id); }
+                                connect-clicked => { root.connect_dialog_open = true; }
+                                select-folder-clicked => { root.active_tab = 6; root.browse_library_folder(); }
+                                album-context(id, mx, my) => { root.show-context-menu("album", id, mx, my); }
+                                track-context(id, mx, my) => { root.show-context-menu("track", id, mx, my); }
+                            }
+
+                            ArtistsView {
+                                y: root.active_tab == 3 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 3 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                artists: root.artists;
+                                selected-artist-id: root.selected_artist_id;
+                                selected-artist: root.selected_artist;
+                                artist-albums: root.artist_albums;
+                                artist-tracks: root.artist_tracks;
+                                current-track-id: root.current_track_id;
+                                selected-track-id <=> root.selected_track_id;
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                subtitle: root.artists_subtitle;
+
+                                select-artist(id) => { root.select_artist(id); }
+                                back-to-artists => { root.back_to_artists(); }
+                                play-artist(id) => { root.play_artist(id); }
+                                queue-artist(id) => { root.queue_artist(id); }
+                                select-album(aid) => { root.open-album-page(aid); }
+                                play-album(aid) => { root.play_album(aid); }
+                                play-track(tid) => { root.play_track(tid); }
+                                add-to-playlist(tid) => { root.open_add_to_playlist(tid); }
+                                connect-clicked => { root.connect_dialog_open = true; }
+                                select-folder-clicked => { root.active_tab = 6; root.browse_library_folder(); }
+                                album-context(id, mx, my) => { root.show-context-menu("album", id, mx, my); }
+                                track-context(id, mx, my) => { root.show-context-menu("track", id, mx, my); }
+                            }
+
+                            TracksView {
+                                y: root.active_tab == 4 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 4 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                tracks: root.tracks;
+                                current-track-id: root.current_track_id;
+                                selected-track-id <=> root.selected_track_id;
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                subtitle: root.tracks_subtitle;
+
+                                play-track(id) => { root.play_track(id); }
+                                add-to-playlist(id) => { root.open_add_to_playlist(id); }
+                                select-album(aid) => { root.open-album-page(aid); }
+                                connect-clicked => { root.connect_dialog_open = true; }
+                                select-folder-clicked => { root.active_tab = 6; root.browse_library_folder(); }
+                                track-context(id, mx, my) => { root.show-context-menu("track", id, mx, my); }
+                            }
+
+                            PlaylistsView {
+                                y: root.active_tab == 7 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 7 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                playlists: root.playlists;
+                                selected-playlist-id: root.selected_playlist_id;
+                                selected-playlist: root.selected_playlist;
+                                playlist-tracks: root.playlist_tracks;
+                                current-track-id: root.current_track_id;
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                subtitle: root.playlists_subtitle;
+                                notice-text: root.playlist_notice_text;
+
+                                open-create-modal => { root.open_create_playlist(); }
+                                select-playlist(id) => { root.select_playlist(id); }
+                                back-to-playlists => { root.back_to_playlists(); }
+                                play-playlist(id) => { root.play_playlist(id); }
+                                queue-playlist(id) => { root.queue_playlist(id); }
+                                open-rename-modal(id) => { root.open_rename_playlist(id); }
+                                open-cover-modal(id) => { root.open_playlist_cover_cropper(id); }
+                                open-delete-modal(id) => { root.open_delete_playlist(id); }
+                                play-track(id) => { root.play_track(id); }
+                                move-track(eid, delta) => { root.move_playlist_track(eid, delta); }
+                                remove-track(eid) => { root.remove_playlist_track(eid); }
+                                connect-clicked => { root.connect_dialog_open = true; }
+                                select-folder-clicked => { root.active_tab = 6; root.browse_library_folder(); }
+                            }
+
+                            if !root.is_lite: DevicesView {
+                                y: root.active_tab == 5 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 5 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                connected: root.is-connected;
+                                qr-image: root.qr_image;
+                                qr-size: root.qr_size;
+                                show-qr: root.show_qr;
+                                pairing-status: root.pairing_status;
+                                pairing-server-url <=> root.pairing_server_url;
+                                pairing-qr-warning: root.pairing_qr_warning;
+                                approval-device-id: root.approval_device_id;
+                                approval-capability: root.approval_capability;
+                                approval-countdown: root.approval_countdown;
+                                approval-expiring-soon: root.approval_expiring_soon;
+                                approval-copied: root.approval_copied;
+                                pending-requests: root.pending_requests;
+                                devices: root.devices;
+                                devices-subtitle: root.devices_subtitle;
+                                revoked-count: root.devices_revoked_count;
+                                devices-error: root.devices_error;
+                                devices-busy: root.devices_busy;
+
+                                start-pairing => { root.start_pairing(); }
+                                pairing-url-edited(val) => { root.set_pairing_server_url(val); }
+                                copy-capability => { root.copy_delivery_capability(); }
+                                dismiss-capability => { root.dismiss_delivery_capability(); }
+                                refresh-devices => { root.list_devices(); }
+                                approve-request(id) => { root.approve_pairing(id); }
+                                reject-request(id) => { root.reject_pairing(id); }
+                                revoke-device(id) => { root.revoke_device(id); }
+                                rename-device-requested(id, name) => {
+                                    root.rename_device_id = id;
+                                    root.rename_device_name = name;
+                                    root.rename_dialog_open = true;
+                                }
+                                delete-revoked-device-requested(id, name) => {
+                                    root.device_delete_all_mode = false;
+                                    root.device_delete_target_id = id;
+                                    root.device_delete_target_name = name;
+                                    root.device_delete_dialog_open = true;
+                                }
+                                delete-all-revoked-requested => {
+                                    root.device_delete_all_mode = true;
+                                    root.device_delete_target_id = "";
+                                    root.device_delete_target_name = "";
+                                    root.device_delete_dialog_open = true;
+                                }
+                            }
+
+                            SettingsView {
+                                y: root.active_tab == 6 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 6 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                server-url <=> root.server_url;
+                                api-token <=> root.api_token;
+                                status-text: root.status_text;
+                                library-summary: root.library_summary;
+                                server-identity: root.server_identity_label;
+                                discovered-servers: root.discovered_servers;
+                                discovering-servers: root.discovering_servers;
+                                discovery-status: root.discovery_status;
+                                connected: root.is-connected;
+                                is-lite: root.is_lite;
+                                current-locale: root.current_locale;
+                                available-languages: root.available_languages;
+                                appearance-mode: root.appearance_mode;
+                                reduced-motion-mode: root.reduced_motion_mode;
+                                theme-target: root.theme_target;
+                                theme-hex-input <=> root.theme_hex_input;
+                                theme-rgb-r <=> root.theme_rgb_r;
+                                theme-rgb-g <=> root.theme_rgb_g;
+                                theme-rgb-b <=> root.theme_rgb_b;
+                                theme-palette-name <=> root.theme_palette_name;
+                                theme-picker-h: root.theme_picker_h;
+                                theme-picker-s: root.theme_picker_s;
+                                theme-picker-v: root.theme_picker_v;
+                                theme-picker-hue-color: root.theme_picker_hue_color;
+                                theme-preview-swatch: root.theme_preview_swatch;
+                                theme-dirty: root.theme_dirty;
+                                theme-error: root.theme_error;
+                                theme-palettes: root.theme_palettes;
+                                library-indexed-dir: root.library_indexed_dir;
+                                library-selected-dir: root.library_selected_dir;
+                                library-folder-pending-scan: root.library_folder_pending_scan;
+                                library-folder-dirty: root.library_folder_dirty;
+                                library-folder-picking: root.library_folder_picking;
+                                library-folder-error: root.library_folder_error;
+                                scan-active: root.scan_active;
+                                scan-cancel-requested: root.scan_cancel_requested;
+                                scan-stage-label: root.scan_stage_label;
+                                scan-has-measurable-progress: root.scan_has_measurable_progress;
+                                scan-progress-ratio: root.scan_progress_ratio;
+                                scan-errors-text: root.scan_errors_text;
+
+                                connect-clicked => { root.connect(); }
+                                discover-servers => { root.discover_servers(); }
+                                select-discovered(url) => { root.select_discovered_server(url); }
+                                disconnect-clicked => { root.disconnect_server(); }
+                                scan-library => { root.scan_library(); }
+                                cancel-scan => { root.cancel_scan(); }
+                                browse-library-folder => { root.browse_library_folder(); }
+                                apply-folder-and-scan => { root.apply_folder_and_scan(); }
+                                save-library-folder-only => { root.save_library_folder_only(); }
+                                revert-library-folder => { root.revert_library_folder(); }
+                                locale-selected(lang) => { root.set_locale(lang); }
+                                appearance-mode-selected(m) => { root.set_appearance_mode(m); }
+                                reduced-motion-selected(m) => { root.set_reduced_motion_mode(m); }
+                                theme-target-selected(t) => { root.theme_target_selected(t); }
+                                theme-hsv-changed(h, s, v) => { root.theme_hsv_changed(h, s, v); }
+                                theme-hex-submitted(hex) => { root.theme_hex_submitted(hex); }
+                                theme-rgb-submitted(r, g, b) => { root.theme_rgb_submitted(r, g, b); }
+                                theme-save => { root.theme_save(); }
+                                theme-cancel-preview => { root.theme_cancel_preview(); }
+                                theme-reset-default => { root.theme_reset_default(); }
+                                theme-select-palette(id) => { root.theme_select_palette(id); }
+                                theme-save-palette(name) => { root.theme_save_palette(name); }
+                                theme-delete-palette(id) => { root.theme_delete_palette(id); }
+                            }
+
+                            SkiaPocView {
+                                y: root.active_tab == 8 ? 0px : HarmoniaTheme.motion-slide-sm;
+                                width: 100%;
+                                height: 100%;
+                                visible: self.opacity > 0.01;
+                                opacity: root.active_tab == 8 ? 1.0 : 0.0;
+                                animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+                                animate y { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+                                animate-light <=> root.poc_animate;
+                                modal-open <=> root.poc_modal_open;
+                                use-blur <=> root.poc_blur_enabled;
+                            }
+                    }
+
+                    // Layer 1: Directional Stage Specular Rim
+                    GlassSpecularRim {
+                        width: 100%;
+                        height: 100%;
+                        tier: "card";
+                        radius: HarmoniaTheme.radius-panel;
+                    }
+
+                    // Layer 2: Floating Frosted Top Header (refracts scrolling Stage views beneath)
+                    top-bar := GlassTopBar {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        show-back: (root.active_tab == 2 && root.selected_album_id != "")
+                            || (root.active_tab == 3 && root.selected_artist_id != "")
+                            || (root.active_tab == 7 && root.selected_playlist_id != "");
+                        detail-title: root.active_tab == 2
+                            ? root.selected_album.title
+                            : (root.active_tab == 3
+                                ? root.selected_artist.name
+                                : (root.active_tab == 7 ? root.selected_playlist.name : ""));
+                        search-query <=> root.search_query;
+                        connection-state: root.connection_state;
+                        status-label: root.status_text;
+                        is-loading: root.is_loading;
+                        is-lite: root.is_lite;
+
+                        back-clicked => {
+                            if root.active_tab == 2 {
+                                root.back_to_albums();
+                            } else if root.active_tab == 3 {
+                                root.back_to_artists();
+                            } else if root.active_tab == 7 {
+                                root.back_to_playlists();
+                            }
+                        }
+                        search-edited(q) => {
+                            if q != "" && root.active_tab != 1 {
+                                root.active_tab = 1;
+                            }
+                            root.search();
+                        }
+                        search-submitted(q) => {
+                            if q != "" && root.active_tab != 1 {
+                                root.active_tab = 1;
+                            }
+                            root.search();
+                        }
+                        refresh-clicked => {
+                            if root.is_lite || root.is-connected {
+                                root.refresh_library();
+                            } else {
+                                root.connect_dialog_open = true;
+                            }
+                        }
+                        connection-clicked => { root.connect_dialog_open = true; }
+                    }
+                }
+
+                // Right-Side Floating Liquid Glass Queue Drawer (full height behind bottom player)
+                GlassQueuePanel {
+                    open: root.queue_open;
+                    compact: root.compact-layout;
+                    items: root.queue_items;
+                    close => { root.queue_open = false; }
+                    clear-queue => { root.clear_queue(); }
+                    play-index(idx) => { root.play_queue_index(idx); }
+                    remove-index(idx) => { root.remove_queue_index(idx); }
+                }
+            }
+
+            // ---- Bottom Floating Liquid Glass Player (overlaid on Stage & Queue for backdrop-blur) ----
+            GlassPlayer {
+                x: 10px;
+                y: parent.height - self.height - 10px;
+                width: parent.width - 20px;
+                track-title: root.current_track;
+                track-artist: root.current_artist;
+                track-album-id: root.current_album_id;
+                artist-credits: root.current_artists;
+                track-format: root.current_format;
+                artwork: root.current_artwork;
+                has-artwork: root.has_current_artwork;
+                has-track: root.current_track_id != "";
+                playing: root.playing;
+                paused: root.paused;
+                progress: root.progress;
+                position-label: root.position_label;
+                duration-label: root.duration_label;
+                can-seek: root.can_seek;
+                volume: root.volume;
+                muted: root.muted;
+                compact: root.compact-layout;
+                queue-open: root.queue_open;
+                queue-count: root.queue_items.length;
+                shuffle-enabled: root.shuffle-enabled;
+                repeat-mode: root.repeat-mode;
+
+                artwork-clicked => { root.open-album-page(root.current_album_id); }
+                title-clicked => { root.open-album-page(root.current_album_id); }
+                artist-clicked(aid) => { root.open-artist-page(aid); }
+                toggle-play-pause => { root.toggle_play_pause(); }
+                stop-clicked => { root.stop_playback(); }
+                prev-clicked => { root.prev_track(); }
+                next-clicked => { root.next_track(); }
+                shuffle-toggled => { root.shuffle_toggled(); }
+                repeat-toggled => { root.repeat_toggled(); }
+                seek-preview(ratio) => { root.seek_preview(ratio); }
+                seek-requested(ratio) => { root.seek_to(ratio); }
+                seek-canceled => { root.seek_canceled(); }
+                volume-changed(val) => {
+                    root.volume = val;
+                    root.set_volume(val);
+                }
+                toggle-mute => { root.toggle_mute(); }
+                toggle-queue => { root.queue_open = !root.queue_open; }
+            }
+        }
+    }
+
+    // ---- Context Menu Overlay ----
+    GlassContextMenu {
+        width: 100%;
+        height: 100%;
+        open: root.context_menu_open;
+        menu-x: root.context_menu_x;
+        menu-y: root.context_menu_y;
+        show-view-album: root.context_target_album_id != "";
+        show-view-artist: root.context_target_artist_id != "";
+        show-add-to-playlist: root.context_target_kind == "track" && root.context_target_id != "" && root.is-connected;
+        show-edit-metadata: root.context_target_kind == "track" && root.context_target_id != "" && root.is-connected;
+
+        close => { root.context_menu_open = false; }
+        play-now => {
+            if root.context_target_kind == "album" {
+                root.play_album(root.context_target_id);
+            } else {
+                root.play_track(root.context_target_id);
+            }
+        }
+        add-to-queue => {
+            if root.context_target_kind == "album" {
+                root.queue_album(root.context_target_id);
+            } else {
+                root.queue_track(root.context_target_id);
+            }
+        }
+        add-to-playlist => {
+            root.open_add_to_playlist(root.context_target_id);
+        }
+        view-album => {
+            root.open-album-page(root.context_target_album_id);
+        }
+        view-artist => {
+            root.open-artist-page(root.context_target_artist_id);
+        }
+        edit-metadata => {
+            root.edit_track_metadata(root.context_target_id);
+        }
+    }
+
+    // ---- Server Connection Glass Dialog ----
+    if !root.is_lite: GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.connect_dialog_open;
+        title: HarmoniaStrings.dialog_connect_title;
+        close => { root.connect_dialog_open = false; }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            Text {
+                text: HarmoniaStrings.dialog_connect_desc;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: HarmoniaStrings.dialog_connect_server_url; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                GlassInput {
+                    text <=> root.server_url;
+                    placeholder: "http://127.0.0.1:8083";
+                    accepted => {
+                        root.connect();
+                        root.connect_dialog_open = false;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: HarmoniaStrings.dialog_connect_api_token; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                GlassInput {
+                    text <=> root.api_token;
+                    placeholder: HarmoniaStrings.dialog_connect_token_placeholder;
+                    password: true;
+                    accepted => {
+                        root.connect();
+                        root.connect_dialog_open = false;
+                    }
+                }
+            }
+
+            if root.discovery_status != "": Text {
+                text: root.discovery_status;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            if root.discovered_servers.length > 0: VerticalLayout {
+                spacing: 6px;
+                for srv in root.discovered_servers: Rectangle {
+                    height: 44px;
+                    border-radius: HarmoniaTheme.radius-control;
+                    background: dlg-srv-touch.has-hover ? HarmoniaTheme.surface-hover : HarmoniaTheme.surface-elevated;
+                    border-width: 1px;
+                    border-color: HarmoniaTheme.accent-border;
+                    dlg-srv-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select_discovered_server(srv.primary_url); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text {
+                            text: srv.server_name + " · " + srv.primary_url;
+                            font-size: 12.5px;
+                            font-weight: 500;
+                            color: HarmoniaTheme.accent-bright;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+
+                GlassButton {
+                    text: HarmoniaStrings.settings_discover_btn;
+                    variant: "secondary";
+                    enabled: !root.discovering_servers;
+                    clicked => { root.discover_servers(); }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    clicked => { root.connect_dialog_open = false; }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.dialog_connect_btn;
+                    variant: "primary";
+                    clicked => {
+                        root.connect();
+                        root.connect_dialog_open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Rename Device Glass Dialog ----
+    if !root.is_lite: GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.rename_dialog_open;
+        title: HarmoniaStrings.dialog_rename_title;
+        dialog-width: 400px;
+        close => { root.rename_dialog_open = false; }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            GlassInput {
+                text <=> root.rename_device_name;
+                placeholder: HarmoniaStrings.dialog_rename_placeholder;
+                accepted => {
+                    root.rename_device(root.rename_device_id, root.rename_device_name);
+                    root.rename_dialog_open = false;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    clicked => { root.rename_dialog_open = false; }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.dialog_save;
+                    variant: "primary";
+                    clicked => {
+                        root.rename_device(root.rename_device_id, root.rename_device_name);
+                        root.rename_dialog_open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Track Metadata Editor Glass Dialog (Task 8) ----
+    GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.meta_dialog_open;
+        title: HarmoniaStrings.dialog_meta_title;
+        dialog-width: 540px;
+        close => {
+            root.meta_confirm_write_step = false;
+            root.meta_dialog_open = false;
+        }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: HarmoniaStrings.dialog_meta_track_title; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                GlassInput {
+                    text <=> root.meta_title;
+                    edited => { root.refresh_meta_diff(); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: HarmoniaStrings.dialog_meta_artists; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                GlassInput {
+                    text <=> root.meta_artists;
+                    placeholder: HarmoniaStrings.dialog_meta_artists_placeholder;
+                    edited => { root.refresh_meta_diff(); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: HarmoniaStrings.dialog_meta_album; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                GlassInput {
+                    text <=> root.meta_album;
+                    edited => { root.refresh_meta_diff(); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: HarmoniaTheme.space-md;
+
+                VerticalLayout {
+                    width: 140px;
+                    spacing: 4px;
+                    Text { text: HarmoniaStrings.dialog_meta_year; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                    GlassInput {
+                        text <=> root.meta_year;
+                        placeholder: "2024";
+                        edited => { root.refresh_meta_diff(); }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { text: HarmoniaStrings.dialog_meta_genre; font-size: HarmoniaTheme.font-meta; font-weight: 500; color: HarmoniaTheme.text-secondary; }
+                    GlassInput {
+                        text <=> root.meta_genre;
+                        edited => { root.refresh_meta_diff(); }
+                    }
+                }
+            }
+
+            if root.meta_diff_summary != "": Rectangle {
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.accent-subtle-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.accent-border;
+                height: diff-txt.preferred-height + 14px;
+                diff-txt := Text {
+                    x: 10px;
+                    y: 7px;
+                    width: parent.width - 20px;
+                    text: root.meta_diff_summary;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.accent-bright;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.meta_error != "": Rectangle {
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.status-error-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.status-error-border;
+                height: meta-err-txt.preferred-height + 14px;
+                meta-err-txt := Text {
+                    x: 10px;
+                    y: 7px;
+                    width: parent.width - 20px;
+                    text: root.meta_error;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.status-error;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.meta_confirm_write_step: Rectangle {
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.status-warning-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.status-warning;
+                height: confirm-col.preferred-height + 16px;
+                confirm-col := VerticalLayout {
+                    x: 12px;
+                    y: 8px;
+                    width: parent.width - 24px;
+                    spacing: HarmoniaTheme.space-sm;
+
+                    Text {
+                        text: HarmoniaStrings.dialog_meta_confirm_prompt;
+                        font-size: HarmoniaTheme.font-meta;
+                        color: HarmoniaTheme.text-primary;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: HarmoniaTheme.space-sm;
+
+                        GlassButton {
+                            text: HarmoniaStrings.dialog_meta_back;
+                            variant: "ghost";
+                            compact: true;
+                            enabled: !root.meta_saving;
+                            clicked => { root.meta_confirm_write_step = false; }
+                        }
+                        GlassButton {
+                            text: root.meta_saving ? HarmoniaStrings.dialog_meta_saving : HarmoniaStrings.dialog_meta_confirm_write_btn;
+                            variant: "primary";
+                            compact: true;
+                            enabled: !root.meta_saving;
+                            clicked => { root.save_track_metadata(true); }
+                        }
+                    }
+                }
+            }
+
+            if !root.meta_confirm_write_step: HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    enabled: !root.meta_saving;
+                    clicked => { root.meta_dialog_open = false; }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.dialog_meta_write_file_step;
+                    variant: "secondary";
+                    enabled: !root.meta_saving;
+                    clicked => { root.meta_confirm_write_step = true; }
+                }
+                GlassButton {
+                    text: root.meta_saving ? HarmoniaStrings.dialog_meta_saving : HarmoniaStrings.dialog_meta_save_db;
+                    variant: "primary";
+                    enabled: !root.meta_saving;
+                    clicked => { root.save_track_metadata(false); }
+                }
+            }
+        }
+    }
+
+    // ---- Playlist Modals (Create/Rename, Delete Confirm, Add Track Popup, Artwork Cropper) ----
+    GlassCreateRenamePlaylistDialog {
+        width: 100%; height: 100%;
+        open: root.playlist_edit_dialog_open;
+        is-rename: root.playlist_edit_is_rename;
+        name-input <=> root.playlist_edit_name;
+        desc-input <=> root.playlist_edit_desc;
+        error-text: root.playlist_edit_error;
+        busy: root.playlist_edit_busy;
+        close => { root.playlist_edit_dialog_open = false; }
+        submitted => { root.submit_playlist_edit(); }
+    }
+
+    GlassDeletePlaylistDialog {
+        width: 100%; height: 100%;
+        open: root.playlist_delete_dialog_open;
+        playlist-name: root.selected_playlist.name;
+        busy: root.playlist_delete_busy;
+        close => { root.playlist_delete_dialog_open = false; }
+        confirmed => { root.confirm_delete_playlist(); }
+    }
+
+    GlassAddToPlaylistDialog {
+        width: 100%; height: 100%;
+        open: root.playlist_add_dialog_open;
+        track-title: root.playlist_add_track_title;
+        track-artist: root.playlist_add_track_artist;
+        playlists: root.playlists;
+        quick-name <=> root.playlist_add_quick_name;
+        feedback-text: root.playlist_add_feedback;
+        feedback-is-error: root.playlist_add_feedback_error;
+        busy: root.playlist_add_busy;
+        close => { root.playlist_add_dialog_open = false; }
+        select-playlist(pid) => { root.add_track_to_selected_playlist(pid); }
+        create-and-add(name) => { root.create_playlist_and_add(name); }
+    }
+
+    GlassPlaylistCropDialog {
+        width: 100%; height: 100%;
+        open: root.playlist_crop_dialog_open;
+        playlist-name: root.selected_playlist.name;
+        source-image: root.playlist_crop_source_image;
+        preview-image: root.playlist_crop_preview_image;
+        has-image: root.playlist_crop_has_image;
+        crop-x: root.playlist_crop_x;
+        crop-y: root.playlist_crop_y;
+        crop-scale: root.playlist_crop_scale;
+        error-text: root.playlist_crop_error;
+        busy: root.playlist_crop_busy;
+        close => { root.playlist_crop_dialog_open = false; }
+        pick-image => { root.pick_playlist_cover_image(); }
+        crop-changed(cx, cy, cs) => { root.playlist_crop_changed(cx, cy, cs); }
+        upload => { root.upload_playlist_cover(); }
+    }
+
+    if !root.is_lite: GlassDialog {
+        width: 100%; height: 100%;
+        open: root.device_delete_dialog_open;
+        title: root.device_delete_all_mode
+            ? HarmoniaStrings.devices_delete_all_confirm_title
+            : HarmoniaStrings.devices_delete_confirm_title;
+        dialog-width: 440px;
+        close => { root.device_delete_dialog_open = false; }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-lg;
+
+            Text {
+                text: root.device_delete_all_mode
+                    ? (HarmoniaStrings.devices_delete_all_confirm_body + " (" + root.devices_revoked_count + ")")
+                    : (root.device_delete_target_name != ""
+                        ? (HarmoniaStrings.devices_delete_confirm_body + "\n\n" + root.device_delete_target_name)
+                        : HarmoniaStrings.devices_delete_confirm_body);
+                font-size: HarmoniaTheme.font-body;
+                color: HarmoniaTheme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "secondary";
+                    clicked => { root.device_delete_dialog_open = false; }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.devices_delete_btn;
+                    variant: "danger";
+                    enabled: !root.devices_busy;
+                    clicked => {
+                        root.device_delete_dialog_open = false;
+                        if root.device_delete_all_mode {
+                            root.delete_all_revoked_devices();
+                        } else {
+                            root.delete_revoked_device(root.device_delete_target_id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

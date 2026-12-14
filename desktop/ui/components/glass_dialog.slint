@@ -1,0 +1,107 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { GlassIconButton } from "glass_button.slint";
+import { GlassSpecularRim } from "glass_panel.slint";
+import { IconClose } from "icons.slint";
+
+export component GlassDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> title;
+    in property <length> dialog-width: 460px;
+    callback close();
+
+    visible: root.opacity > 0.01;
+    opacity: root.open ? 1.0 : 0.0;
+    background: HarmoniaTheme.glass-scrim;
+
+    animate opacity { duration: HarmoniaTheme.dur-dialog; easing: ease-out; }
+
+    changed open => {
+        if root.open {
+            key-scope.focus();
+        }
+    }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if root.open && ev.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // Backdrop click closes dialog
+    TouchArea {
+        clicked => {
+            if root.open {
+                root.close();
+            }
+        }
+    }
+
+    dialog-box := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.open ? 0px : HarmoniaTheme.motion-slide-sm);
+        width: min(root.dialog-width, parent.width - 40px);
+        height: min(content-layout.preferred-height, max(240px, parent.height - 40px));
+        border-radius: HarmoniaTheme.radius-dialog;
+        background: HarmoniaTheme.glass-modal-bg;
+        backdrop-blur: HarmoniaTheme.blur-modal;
+        inner-shadow-offset-y: 1.5px;
+        inner-shadow-blur: 16px;
+        inner-shadow-color: HarmoniaTheme.inner-shadow-modal;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 14px;
+        drop-shadow-color: HarmoniaTheme.shadow-modal;
+        clip: true;
+
+        animate y { duration: HarmoniaTheme.dur-dialog; easing: ease-out; }
+
+        TouchArea {}
+
+        GlassSpecularRim {
+            width: 100%;
+            height: 100%;
+            tier: "modal";
+            radius: HarmoniaTheme.radius-dialog;
+            show-sheen: true;
+        }
+
+        content-layout := VerticalLayout {
+            padding: HarmoniaTheme.space-xl;
+            spacing: HarmoniaTheme.space-lg;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.title;
+                    font-size: HarmoniaTheme.font-section;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                close-btn := GlassIconButton {
+                    size: 30px;
+                    circular: true;
+                    label: HarmoniaStrings.dialog_close_label;
+                    clicked => { root.close(); }
+                    IconClose {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: close-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-secondary;
+                    }
+                }
+            }
+
+            @children
+        }
+    }
+}

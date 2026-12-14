@@ -1,0 +1,367 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { DiscoveredServerItem } from "../types.slint";
+import { MobileGlassSurface, MobileGlassRim } from "../components/glass_surface.slint";
+import { TouchButton, TouchIconButton } from "../components/touch_button.slint";
+import { TouchInput } from "../components/touch_input.slint";
+import { IconClose, IconQr, IconRefresh } from "../components/icons.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component PairingSheet inherits Rectangle {
+    in property <bool> open: false;
+    in-out property <string> device-name: "Harmonia Android";
+    in-out property <string> server-url: "";
+    in-out property <string> qr-json: "";
+    in-out property <string> capability-hex: "";
+    in property <string> status-text: "";
+    in property <string> request-id: "";
+    in property <string> error-text: "";
+    in property <bool> has-pending-request: false;
+    in property <bool> needs-manual-capability: false;
+    in property <bool> is-busy: false;
+    in property <[DiscoveredServerItem]> discovered-servers: [];
+    in property <bool> discovering-servers: false;
+    in property <string> discovery-status: "";
+    in property <length> inset-top: 0px;
+    in property <length> inset-bottom: 0px;
+    in property <length> inset-left: 0px;
+    in property <length> inset-right: 0px;
+    in property <length> ime-bottom: 0px;
+
+    callback close();
+    callback discover-servers();
+    callback select-discovered-server(string);
+    callback submit-direct(string, string); // server_url, device_name
+    callback scan-qr();
+    callback submit-qr(string, string); // qr_json, device_name
+    callback poll-with-capability(string);
+    callback retry-pairing();
+    callback reset-pairing();
+
+    private property <length> safe-bottom: max(root.inset-bottom, root.ime-bottom);
+
+    opacity: root.open ? 1.0 : 0.0;
+    visible: self.opacity > 0.01;
+    background: HarmoniaTheme.glass-scrim;
+    animate opacity { duration: HarmoniaTheme.dur-dialog; easing: ease-out; }
+
+    TouchArea {
+        enabled: root.open;
+        clicked => { root.close(); }
+    }
+
+    MobileGlassSurface {
+        level: "modal";
+        corner-radius: HarmoniaTheme.radius-sheet;
+        x: root.inset-left + (parent.width - root.inset-left - root.inset-right - self.width) / 2;
+        y: max(root.inset-top + 8px, parent.height > parent.width ? 42px : root.inset-top + 8px)
+            + (root.open ? 0px : HarmoniaTheme.motion-sheet-offset);
+        width: min(620px, max(280px, parent.width - root.inset-left - root.inset-right));
+        height: parent.height - max(root.inset-top + 8px, parent.height > parent.width ? 42px : root.inset-top + 8px);
+        animate y { duration: HarmoniaTheme.dur-dialog; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea { enabled: root.open; }
+
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            padding-top: 10px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 10px;
+
+            Rectangle {
+                x: (parent.width - 36px) / 2;
+                width: 36px; height: 4px; border-radius: 2px;
+                background: HarmoniaTheme.border-highlight;
+            }
+
+            HorizontalLayout {
+                height: max(44px, title-txt.preferred-height + 8px);
+                spacing: 8px;
+                TouchIconButton {
+                    y: (parent.height - 42px) / 2;
+                    size: 42px;
+                    label: HarmoniaStrings.cancel;
+                    clicked => { root.close(); }
+                    IconClose {
+                        x: (parent.width - 18px) / 2;
+                        y: (parent.height - 18px) / 2;
+                        width: 18px; height: 18px;
+                        icon-color: HarmoniaTheme.text-primary;
+                    }
+                }
+                title-txt := Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: HarmoniaStrings.pairing_title;
+                    font-size: 18px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                    font-weight: 700;
+                    color: HarmoniaTheme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            sv := ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    width: sv.visible-width;
+                    spacing: 14px;
+                    padding-bottom: max(18px, root.safe-bottom + 14px);
+                    alignment: start;
+
+                    if root.status-text != "" || root.error-text != "": Rectangle {
+                        height: st-col.preferred-height;
+                        border-radius: HarmoniaTheme.radius-md;
+                        background: root.error-text != ""
+                            ? HarmoniaTheme.status-error-bg
+                            : HarmoniaTheme.accent-subtle-bg;
+                        border-width: 1px;
+                        border-color: root.error-text != ""
+                            ? HarmoniaTheme.status-error-border
+                            : HarmoniaTheme.accent-border;
+
+                        st-col := VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            if root.status-text != "": Text {
+                                text: root.status-text;
+                                font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 600;
+                                color: root.error-text != ""
+                                    ? HarmoniaTheme.status-error
+                                    : HarmoniaTheme.accent-active;
+                                wrap: word-wrap;
+                            }
+                            if root.request-id != "": Text {
+                                text: "ID: " + root.request-id;
+                                font-size: 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                                color: HarmoniaTheme.text-secondary;
+                                overflow: elide;
+                            }
+                            if root.has-pending-request && root.error-text == "": Text {
+                                text: HarmoniaStrings.pairing_waiting_hint;
+                                font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                color: HarmoniaTheme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            if root.error-text != "": Text {
+                                text: root.error-text;
+                                font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                color: HarmoniaTheme.status-error;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Active Pending Request Controls
+                    if root.has-pending-request: MobileGlassSurface {
+                        level: "elevated";
+                        accent: true;
+                        corner-radius: HarmoniaTheme.radius-lg;
+                        height: pending-col.preferred-height;
+
+                        pending-col := VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                TouchButton {
+                                    horizontal-stretch: 1;
+                                    text: HarmoniaStrings.pairing_retry_btn;
+                                    variant: "primary";
+                                    enabled: !root.is-busy;
+                                    clicked => { root.retry-pairing(); }
+                                    IconRefresh {
+                                        y: (parent.height - 15px) / 2;
+                                        width: 15px; height: 15px;
+                                        icon-color: HarmoniaTheme.text-on-accent;
+                                    }
+                                }
+                                TouchButton {
+                                    text: HarmoniaStrings.cancel;
+                                    variant: "ghost";
+                                    clicked => { root.reset-pairing(); }
+                                }
+                            }
+
+                            if root.needs-manual-capability: VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: HarmoniaStrings.pairing_capability_label;
+                                    font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: 500;
+                                    color: HarmoniaTheme.accent-active;
+                                    wrap: word-wrap;
+                                }
+                                TouchInput {
+                                    text <=> root.capability-hex;
+                                    placeholder: HarmoniaStrings.pairing_capability_hint;
+                                    accepted => { root.poll-with-capability(root.capability-hex); }
+                                }
+                                TouchButton {
+                                    text: HarmoniaStrings.pairing_poll_btn;
+                                    variant: "secondary";
+                                    enabled: !root.is-busy && root.capability-hex != "";
+                                    clicked => { root.poll-with-capability(root.capability-hex); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Step 1: Discovery or Manual Server Entry
+                    MobileGlassSurface {
+                        level: "card";
+                        corner-radius: HarmoniaTheme.radius-lg;
+                        height: step1-col.preferred-height;
+
+                        step1-col := VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+
+                            Text {
+                                text: HarmoniaStrings.pairing_device_name_label;
+                                font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 500;
+                                color: HarmoniaTheme.text-secondary;
+                            }
+                            TouchInput {
+                                text <=> root.device-name;
+                                placeholder: "Harmonia Android";
+                            }
+
+                            TouchButton {
+                                text: HarmoniaStrings.pairing_discover_btn;
+                                variant: "secondary";
+                                enabled: !root.is-busy && !root.discovering-servers;
+                                clicked => { root.discover-servers(); }
+                            }
+
+                            if root.discovery-status != "": Text {
+                                text: root.discovery-status;
+                                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                color: HarmoniaTheme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            if root.discovered-servers.length > 0: VerticalLayout {
+                                spacing: 6px;
+                                for srv in root.discovered-servers: Rectangle {
+                                    height: max(50px, srv-col.preferred-height + 12px);
+                                    border-radius: HarmoniaTheme.radius-md;
+                                    background: srv-t.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-elevated;
+                                    clip: true;
+                                    MobileGlassRim {
+                                        width: 100%; height: 100%;
+                                        tier: "card";
+                                        radius: parent.border-radius;
+                                        accent: true;
+                                    }
+                                    srv-t := TouchArea {
+                                        clicked => { root.select-discovered-server(srv.primary_url); }
+                                    }
+                                    srv-col := VerticalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        padding-top: 6px;
+                                        padding-bottom: 6px;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text {
+                                            text: srv.server_name;
+                                            font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                            font-weight: 600;
+                                            color: HarmoniaTheme.accent-active;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: srv.primary_url;
+                                            font-size: 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                                            color: HarmoniaTheme.text-secondary;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                            Text {
+                                text: HarmoniaStrings.pairing_server_url_label;
+                                font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 500;
+                                color: HarmoniaTheme.text-secondary;
+                            }
+                            TouchInput {
+                                text <=> root.server-url;
+                                placeholder: HarmoniaStrings.pairing_server_url_hint;
+                                accepted => { root.submit-direct(root.server-url, root.device-name); }
+                            }
+
+                            TouchButton {
+                                text: HarmoniaStrings.pairing_connect_direct_btn;
+                                variant: "primary";
+                                enabled: !root.is-busy && root.server-url != "";
+                                clicked => { root.submit-direct(root.server-url, root.device-name); }
+                            }
+                        }
+                    }
+
+                    // Step 2: Optional QR Pairing Card
+                    MobileGlassSurface {
+                        level: "card";
+                        corner-radius: HarmoniaTheme.radius-lg;
+                        height: qr-col.preferred-height;
+
+                        qr-col := VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+
+                            Text {
+                                text: HarmoniaStrings.pairing_or_qr_label;
+                                font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 600;
+                                color: HarmoniaTheme.text-primary;
+                            }
+
+                            TouchButton {
+                                text: HarmoniaStrings.pairing_scan_btn;
+                                variant: "secondary";
+                                enabled: !root.is-busy;
+                                clicked => { root.scan-qr(); }
+                                IconQr {
+                                    y: (parent.height - 16px) / 2;
+                                    width: 16px; height: 16px;
+                                    icon-color: HarmoniaTheme.accent-active;
+                                }
+                            }
+
+                            Text {
+                                text: HarmoniaStrings.pairing_paste_qr_label;
+                                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 500;
+                                color: HarmoniaTheme.text-secondary;
+                            }
+                            TouchInput {
+                                text <=> root.qr-json;
+                                placeholder: HarmoniaStrings.pairing_paste_qr_hint;
+                                accepted => { root.submit-qr(root.qr-json, root.device-name); }
+                            }
+
+                            if root.qr-json != "": TouchButton {
+                                text: HarmoniaStrings.pairing_submit_qr_btn;
+                                variant: "secondary";
+                                enabled: !root.is-busy && root.qr-json != "";
+                                clicked => { root.submit-qr(root.qr-json, root.device-name); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

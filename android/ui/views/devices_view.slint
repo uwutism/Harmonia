@@ -1,0 +1,240 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { DeviceItem } from "../types.slint";
+import { TouchButton } from "../components/touch_button.slint";
+import { MobileGlassSurface, MobileGlassRim } from "../components/glass_surface.slint";
+import { IconDevices, IconQr, IconRefresh, IconTrash } from "../components/icons.slint";
+
+export component DevicesView inherits Rectangle {
+    in property <bool> connected: false;
+    in property <string> devices-subtitle: "";
+    in property <[DeviceItem]> devices: [];
+    in property <int> devices-revoked-count: 0;
+    in property <string> devices-error: "";
+    in property <bool> devices-busy: false;
+    in property <length> top-clearance: 72px;
+    in property <length> bottom-clearance: 84px;
+
+    callback open-pairing();
+    callback refresh-devices();
+    callback request-delete-revoked-device(string);
+    callback request-delete-all-revoked();
+
+    background: transparent;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            property <bool> stack-actions: sv.visible-width < 390px || HarmoniaTheme.font-scale >= 1.2;
+            width: sv.visible-width;
+            padding-top: root.top-clearance;
+            padding-left: HarmoniaTheme.space-lg;
+            padding-right: HarmoniaTheme.space-lg;
+            padding-bottom: root.bottom-clearance;
+            spacing: HarmoniaTheme.space-md;
+            alignment: start;
+
+            Text {
+                text: HarmoniaStrings.devices_title;
+                font-size: 25px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                font-weight: 700;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            if root.devices-subtitle != "": Text {
+                text: root.devices-subtitle;
+                font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                color: HarmoniaTheme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            if stack-actions: VerticalLayout {
+                spacing: 8px;
+                TouchButton {
+                    text: HarmoniaStrings.devices_connect_desktop;
+                    variant: "primary";
+                    clicked => { root.open-pairing(); }
+                    IconQr {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: HarmoniaTheme.text-on-accent;
+                    }
+                }
+                TouchButton {
+                    text: HarmoniaStrings.devices_refresh;
+                    variant: "secondary";
+                    enabled: root.connected;
+                    clicked => { root.refresh-devices(); }
+                    IconRefresh {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: root.connected ? HarmoniaTheme.accent-active : HarmoniaTheme.text-disabled;
+                    }
+                }
+            }
+
+            if !stack-actions: HorizontalLayout {
+                spacing: 10px;
+                TouchButton {
+                    horizontal-stretch: 1;
+                    text: HarmoniaStrings.devices_connect_desktop;
+                    variant: "primary";
+                    clicked => { root.open-pairing(); }
+                    IconQr {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: HarmoniaTheme.text-on-accent;
+                    }
+                }
+                TouchButton {
+                    text: HarmoniaStrings.devices_refresh;
+                    variant: "secondary";
+                    enabled: root.connected;
+                    clicked => { root.refresh-devices(); }
+                    IconRefresh {
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        icon-color: root.connected ? HarmoniaTheme.accent-active : HarmoniaTheme.text-disabled;
+                    }
+                }
+            }
+
+            if root.devices-revoked-count > 0: TouchButton {
+                text: HarmoniaStrings.devices_delete_all_revoked + " (" + root.devices-revoked-count + ")";
+                variant: "danger";
+                enabled: root.connected && !root.devices-busy;
+                clicked => { root.request-delete-all-revoked(); }
+                IconTrash {
+                    y: (parent.height - 16px) / 2;
+                    width: 16px; height: 16px;
+                    icon-color: (root.connected && !root.devices-busy) ? HarmoniaTheme.status-error : HarmoniaTheme.text-disabled;
+                }
+            }
+
+            if root.devices-error != "": Rectangle {
+                height: dev-err-t.preferred-height + 16px;
+                border-radius: HarmoniaTheme.radius-sm;
+                background: HarmoniaTheme.status-error-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.status-error-border;
+                dev-err-t := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: root.devices-error;
+                    font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                    color: HarmoniaTheme.status-error;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.devices.length == 0: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: empty-col.preferred-height;
+                empty-col := VerticalLayout {
+                    padding: 24px;
+                    spacing: 10px;
+                    Text {
+                        text: HarmoniaStrings.devices_empty;
+                        font-size: 14.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            for dev in root.devices: MobileGlassSurface {
+                level: "card";
+                accent: dev.is_current && !dev.is_revoked;
+                corner-radius: HarmoniaTheme.radius-md;
+                height: dev-row.preferred-height;
+                opacity: dev.is_revoked ? 0.65 : 1.0;
+
+                dev-row := HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    Rectangle {
+                        y: (parent.height - 40px) / 2;
+                        width: 40px; height: 40px;
+                        border-radius: HarmoniaTheme.radius-sm;
+                        background: HarmoniaTheme.glass-elevated;
+                        MobileGlassRim {
+                            width: 100%; height: 100%;
+                            tier: "card";
+                            radius: parent.border-radius;
+                            show-sheen: false;
+                        }
+                        IconDevices {
+                            x: (parent.width - 20px) / 2;
+                            y: (parent.height - 20px) / 2;
+                            width: 20px; height: 20px;
+                            icon-color: dev.is_revoked ? HarmoniaTheme.text-disabled : HarmoniaTheme.accent-active;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        alignment: center;
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: dev.is_current ? (dev.name + " · " + HarmoniaStrings.devices_this_device) : dev.name;
+                                font-size: 14.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: 600;
+                                color: HarmoniaTheme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: dev.is_revoked ? HarmoniaStrings.devices_revoked : HarmoniaStrings.devices_active;
+                                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                                font-weight: 600;
+                                color: dev.is_revoked ? HarmoniaTheme.status-error : HarmoniaTheme.accent-active;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: dev.device_type + (dev.last_seen != "" ? (" · " + dev.last_seen) : "");
+                            font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                            overflow: elide;
+                        }
+                    }
+                    if dev.is_revoked: Rectangle {
+                        y: (parent.height - 38px) / 2;
+                        width: 38px;
+                        height: 38px;
+                        border-radius: HarmoniaTheme.radius-sm;
+                        background: del-dev-touch.pressed ? HarmoniaTheme.status-error-bg : HarmoniaTheme.glass-elevated;
+                        accessible-role: button;
+                        accessible-label: HarmoniaStrings.devices_delete_revoked;
+                        MobileGlassRim {
+                            width: 100%; height: 100%;
+                            tier: "card";
+                            radius: parent.border-radius;
+                            show-sheen: false;
+                        }
+                        IconTrash {
+                            x: (parent.width - 17px) / 2;
+                            y: (parent.height - 17px) / 2;
+                            width: 17px;
+                            height: 17px;
+                            icon-color: (root.connected && !root.devices-busy) ? HarmoniaTheme.status-error : HarmoniaTheme.text-disabled;
+                        }
+                        del-dev-touch := TouchArea {
+                            enabled: root.connected && !root.devices-busy;
+                            clicked => { root.request-delete-revoked-device(dev.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

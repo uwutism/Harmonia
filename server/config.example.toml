@@ -1,0 +1,23 @@
+[server]
+# host: "127.0.0.1" = localhost only (default, safest).
+#       "0.0.0.0"   = all IPv4 interfaces (restrict with firewall rules).
+#       or bind an explicit LAN / Tailscale IPv4 address.
+host = "127.0.0.1"
+port = 8083
+
+[paths]
+music_dir = "./music"
+data_dir = "./data"
+cache_dir = "./cache"
+logs_dir = "./logs"
+
+[database]
+path = "./data/harmonia.db"
+
+[auth]
+# One bearer token per authorized device. Empty = local unauthenticated mode
+# (safe only when host = "127.0.0.1"). Use device pairing to provision clients.
+tokens = []
+
+[sync]
+revision_table = "library_revision"

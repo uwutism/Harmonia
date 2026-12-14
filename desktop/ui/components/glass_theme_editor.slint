@@ -1,0 +1,629 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { ThemePaletteItem } from "../types.slint";
+import { GlassButton } from "glass_button.slint";
+import { GlassInput } from "glass_input.slint";
+import { IconTrash } from "icons.slint";
+
+export component GlassThemeEditor inherits VerticalLayout {
+    in property <string> appearance-mode: "dark";       // "dark" | "light" | "system"
+    in property <string> reduced-motion-mode: "system"; // "system" | "on" | "off"
+    in property <string> theme-target: "accent";        // "accent" | "background"
+    in-out property <string> hex-input: "#78BFE8";
+    in-out property <string> rgb-r-input: "120";
+    in-out property <string> rgb-g-input: "191";
+    in-out property <string> rgb-b-input: "232";
+    in-out property <string> palette-name-input: "";
+    in property <float> picker-h: 202.0; // 0..360
+    in property <float> picker-s: 0.48;  // 0..1
+    in property <float> picker-v: 0.91;  // 0..1
+    in property <color> picker-hue-color: #00A6FF;
+    in property <color> preview-swatch: #78BFE8;
+    in property <bool> theme-dirty: false;
+    in property <string> theme-error: "";
+    in property <[ThemePaletteItem]> palettes: [];
+
+    callback appearance-mode-selected(string);
+    callback reduced-motion-selected(string);
+    callback target-selected(string);
+    callback hsv-changed(float, float, float);
+    callback hex-submitted(string);
+    callback rgb-submitted(string, string, string);
+    callback save-theme();
+    callback cancel-preview();
+    callback reset-default();
+    callback select-palette(string);
+    callback save-custom-palette(string);
+    callback delete-custom-palette(string);
+
+    spacing: HarmoniaTheme.space-md;
+
+    // Appearance Mode Selector (Dark / Light / System)
+    HorizontalLayout {
+        spacing: HarmoniaTheme.space-md;
+        alignment: space-between;
+
+        Text {
+            horizontal-stretch: 1;
+            text: HarmoniaStrings.appearance_mode_label;
+            font-size: HarmoniaTheme.font-body;
+            font-weight: 500;
+            color: HarmoniaTheme.text-primary;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            GlassButton {
+                text: HarmoniaStrings.appearance_mode_dark;
+                variant: "secondary";
+                compact: true;
+                active: root.appearance-mode == "dark";
+                clicked => { root.appearance-mode-selected("dark"); }
+            }
+            GlassButton {
+                text: HarmoniaStrings.appearance_mode_light;
+                variant: "secondary";
+                compact: true;
+                active: root.appearance-mode == "light";
+                clicked => { root.appearance-mode-selected("light"); }
+            }
+            GlassButton {
+                text: HarmoniaStrings.appearance_mode_system;
+                variant: "secondary";
+                compact: true;
+                active: root.appearance-mode == "system";
+                clicked => { root.appearance-mode-selected("system"); }
+            }
+        }
+    }
+
+    // Reduced Motion Accessibility Selector (System / On / Off)
+    HorizontalLayout {
+        spacing: HarmoniaTheme.space-md;
+        alignment: space-between;
+
+        Text {
+            horizontal-stretch: 1;
+            text: HarmoniaStrings.appearance_reduced_motion_label;
+            font-size: HarmoniaTheme.font-body;
+            font-weight: 500;
+            color: HarmoniaTheme.text-primary;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            GlassButton {
+                text: HarmoniaStrings.appearance_motion_system;
+                variant: "secondary";
+                compact: true;
+                active: root.reduced-motion-mode == "system";
+                clicked => { root.reduced-motion-selected("system"); }
+            }
+            GlassButton {
+                text: HarmoniaStrings.appearance_motion_on;
+                variant: "secondary";
+                compact: true;
+                active: root.reduced-motion-mode == "on";
+                clicked => { root.reduced-motion-selected("on"); }
+            }
+            GlassButton {
+                text: HarmoniaStrings.appearance_motion_off;
+                variant: "secondary";
+                compact: true;
+                active: root.reduced-motion-mode == "off";
+                clicked => { root.reduced-motion-selected("off"); }
+            }
+        }
+    }
+
+    Rectangle { height: 1px; background: HarmoniaTheme.divider; }
+
+    // Visual Theme Preset Cards (Graphite Dark, Pure White, Soft Light, Light Glass)
+    VerticalLayout {
+        spacing: HarmoniaTheme.space-sm;
+
+        Text {
+            text: HarmoniaStrings.appearance_presets_label;
+            font-size: HarmoniaTheme.font-meta;
+            font-weight: 600;
+            color: HarmoniaTheme.text-secondary;
+        }
+
+        preset-grid := Rectangle {
+            property <int> primary-count: min(4, root.palettes.length);
+            property <int> cols: self.width >= 760px ? 4 : 2;
+            property <length> gap: 10px;
+            property <length> card-w: max(140px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+            property <length> card-h: 108px;
+            property <int> rows: max(1, ceil(self.primary-count / self.cols));
+            height: self.primary-count > 0 ? (self.rows * self.card-h + max(0, self.rows - 1) * self.gap) : 0px;
+
+            for pal[idx] in root.palettes: Rectangle {
+                visible: idx < 4;
+                x: mod(idx, preset-grid.cols) * (preset-grid.card-w + preset-grid.gap);
+                y: floor(idx / preset-grid.cols) * (preset-grid.card-h + preset-grid.gap);
+                width: preset-grid.card-w;
+                height: preset-grid.card-h;
+                border-radius: HarmoniaTheme.radius-input;
+                background: pal.is_active
+                    ? HarmoniaTheme.accent-subtle-bg
+                    : ((preset-touch.has-hover || preset-key.has-focus) ? HarmoniaTheme.glass-hover : HarmoniaTheme.glass-elevated);
+                border-width: pal.is_active || preset-key.has-focus ? 1.5px : 1px;
+                border-color: (pal.is_active || preset-key.has-focus) ? HarmoniaTheme.accent-bright : HarmoniaTheme.border-standard;
+                accessible-role: button;
+                accessible-label: pal.name;
+                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                preset-key := FocusScope {
+                    width: 100%;
+                    height: 100%;
+                    key-pressed(ev) => {
+                        if ev.text == Key.Return || ev.text == " " {
+                            root.select-palette(pal.id);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                preset-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-palette(pal.id); }
+                }
+
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+
+                    // Mini Swatch Preview Card (bg, surface, text lines, accent pill)
+                    Rectangle {
+                        height: 48px;
+                        border-radius: 7px;
+                        background: pal.bg_color;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.border-standard;
+                        clip: true;
+
+                        HorizontalLayout {
+                            padding: 5px;
+                            spacing: 5px;
+
+                            Rectangle {
+                                width: 16px;
+                                border-radius: 4px;
+                                background: pal.surface_color;
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 5px;
+                                background: pal.surface_color;
+
+                                VerticalLayout {
+                                    padding: 6px;
+                                    spacing: 4px;
+                                    alignment: center;
+
+                                    Rectangle {
+                                        height: 5px;
+                                        width: 58%;
+                                        border-radius: 2.5px;
+                                        background: pal.text_color;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        alignment: space-between;
+                                        Rectangle {
+                                            y: 2px;
+                                            height: 4px;
+                                            width: 44%;
+                                            border-radius: 2px;
+                                            background: pal.text_color;
+                                            opacity: 0.45;
+                                        }
+                                        Rectangle {
+                                            width: 14px;
+                                            height: 8px;
+                                            border-radius: 4px;
+                                            background: pal.accent_color;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 1px;
+                        Text {
+                            text: pal.name;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: pal.is_active ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                            overflow: elide;
+                        }
+                        if pal.description != "": Text {
+                            text: pal.description;
+                            font-size: 10.5px;
+                            color: HarmoniaTheme.text-muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { height: 1px; background: HarmoniaTheme.divider; }
+
+    // Channel selector: Accent vs Background
+    HorizontalLayout {
+        spacing: HarmoniaTheme.space-sm;
+        alignment: start;
+
+        GlassButton {
+            text: HarmoniaStrings.theme_target_accent;
+            variant: "secondary";
+            compact: true;
+            active: root.theme-target == "accent";
+            clicked => { root.target-selected("accent"); }
+        }
+        GlassButton {
+            text: HarmoniaStrings.theme_target_bg;
+            variant: "secondary";
+            compact: true;
+            active: root.theme-target == "background";
+            clicked => { root.target-selected("background"); }
+        }
+    }
+
+    // Visual HSV Picker + Numeric RGB / HEX Inputs
+    HorizontalLayout {
+        spacing: HarmoniaTheme.space-lg;
+        alignment: stretch;
+
+        // Left: 2D Saturation/Value Square + Hue Bar
+        VerticalLayout {
+            width: 240px;
+            spacing: HarmoniaTheme.space-sm;
+
+            sv-pad := Rectangle {
+                width: 240px;
+                height: 136px;
+                border-radius: HarmoniaTheme.radius-control;
+                border-width: 1px;
+                border-color: HarmoniaTheme.border-standard;
+                clip: true;
+
+                // Horizontal saturation: white -> pure hue
+                Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: @linear-gradient(90deg, #FFFFFF 0%, root.picker-hue-color 100%);
+                }
+                // Vertical value: transparent -> black
+                Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: @linear-gradient(180deg, transparent 0%, #000000 100%);
+                }
+
+                // Selector Thumb
+                Rectangle {
+                    x: clamp(root.picker-s * sv-pad.width - 7px, 0px, max(0px, sv-pad.width - 14px));
+                    y: clamp((1.0 - root.picker-v) * sv-pad.height - 7px, 0px, max(0px, sv-pad.height - 14px));
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: root.preview-swatch;
+                    border-width: 2px;
+                    border-color: HarmoniaTheme.accent-bright;
+                    drop-shadow-blur: 4px;
+                    drop-shadow-color: HarmoniaTheme.shadow-modal;
+                }
+
+                sv-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down || ev.kind == PointerEventKind.move) && self.pressed && sv-pad.width > 0px && sv-pad.height > 0px {
+                            root.hsv-changed(
+                                root.picker-h,
+                                clamp(self.mouse-x / sv-pad.width, 0.0, 1.0),
+                                clamp(1.0 - (self.mouse-y / sv-pad.height), 0.0, 1.0)
+                            );
+                        }
+                    }
+                    moved => {
+                        if self.pressed && sv-pad.width > 0px && sv-pad.height > 0px {
+                            root.hsv-changed(
+                                root.picker-h,
+                                clamp(self.mouse-x / sv-pad.width, 0.0, 1.0),
+                                clamp(1.0 - (self.mouse-y / sv-pad.height), 0.0, 1.0)
+                            );
+                        }
+                    }
+                }
+            }
+
+            hue-bar := Rectangle {
+                width: 240px;
+                height: 16px;
+                border-radius: 8px;
+                background: @linear-gradient(90deg, #FF0000 0%, #FFFF00 17%, #00FF00 33%, #00FFFF 50%, #0000FF 67%, #FF00FF 83%, #FF0000 100%);
+                border-width: 1px;
+                border-color: HarmoniaTheme.border-standard;
+
+                Rectangle {
+                    x: clamp((clamp(root.picker-h, 0.0, 360.0) / 360.0) * (hue-bar.width - 14px), 0px, max(0px, hue-bar.width - 14px));
+                    y: 1px;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: root.picker-hue-color;
+                    border-width: 2px;
+                    border-color: HarmoniaTheme.accent-bright;
+                    drop-shadow-blur: 4px;
+                    drop-shadow-color: HarmoniaTheme.shadow-modal;
+                }
+
+                hue-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down) && hue-bar.width > 0px {
+                            root.hsv-changed(
+                                clamp(self.mouse-x / hue-bar.width, 0.0, 0.999) * 360.0,
+                                root.picker-s,
+                                root.picker-v
+                            );
+                        }
+                    }
+                    moved => {
+                        if self.pressed && hue-bar.width > 0px {
+                            root.hsv-changed(
+                                clamp(self.mouse-x / hue-bar.width, 0.0, 0.999) * 360.0,
+                                root.picker-s,
+                                root.picker-v
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: Live Swatch + HEX & RGB Fields
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: HarmoniaTheme.space-sm;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: HarmoniaTheme.space-sm;
+                Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    border-radius: HarmoniaTheme.radius-control;
+                    background: root.preview-swatch;
+                    border-width: 1px;
+                    border-color: HarmoniaTheme.border-highlight;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: HarmoniaStrings.theme_hex_label;
+                        font-size: HarmoniaTheme.font-micro;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-muted;
+                    }
+                    GlassInput {
+                        text <=> root.hex-input;
+                        placeholder: "#78BFE8";
+                        control-height: 32px;
+                        edited(val) => { root.hex-submitted(val); }
+                        accepted(val) => { root.hex-submitted(val); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: HarmoniaTheme.space-sm;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "R"; font-size: HarmoniaTheme.font-micro; font-weight: 600; color: HarmoniaTheme.text-muted; }
+                    GlassInput {
+                        text <=> root.rgb-r-input;
+                        show-clear: false;
+                        control-height: 32px;
+                        edited(v) => { root.rgb-submitted(v, root.rgb-g-input, root.rgb-b-input); }
+                        accepted(v) => { root.rgb-submitted(v, root.rgb-g-input, root.rgb-b-input); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "G"; font-size: HarmoniaTheme.font-micro; font-weight: 600; color: HarmoniaTheme.text-muted; }
+                    GlassInput {
+                        text <=> root.rgb-g-input;
+                        show-clear: false;
+                        control-height: 32px;
+                        edited(v) => { root.rgb-submitted(root.rgb-r-input, v, root.rgb-b-input); }
+                        accepted(v) => { root.rgb-submitted(root.rgb-r-input, v, root.rgb-b-input); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "B"; font-size: HarmoniaTheme.font-micro; font-weight: 600; color: HarmoniaTheme.text-muted; }
+                    GlassInput {
+                        text <=> root.rgb-b-input;
+                        show-clear: false;
+                        control-height: 32px;
+                        edited(v) => { root.rgb-submitted(root.rgb-r-input, root.rgb-g-input, v); }
+                        accepted(v) => { root.rgb-submitted(root.rgb-r-input, root.rgb-g-input, v); }
+                    }
+                }
+            }
+
+            if root.theme-error != "": Rectangle {
+                height: err-lbl.preferred-height + 12px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.status-error-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.status-error-border;
+
+                err-lbl := Text {
+                    x: 10px;
+                    y: 6px;
+                    width: parent.width - 20px;
+                    text: root.theme-error;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.status-error;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // Live Preview / Save / Cancel / Reset Bar
+    HorizontalLayout {
+        spacing: HarmoniaTheme.space-sm;
+        alignment: start;
+
+        GlassButton {
+            text: HarmoniaStrings.theme_save_btn;
+            variant: "primary";
+            compact: true;
+            clicked => { root.save-theme(); }
+        }
+        if root.theme-dirty: GlassButton {
+            text: HarmoniaStrings.theme_cancel_preview_btn;
+            variant: "ghost";
+            compact: true;
+            clicked => { root.cancel-preview(); }
+        }
+        GlassButton {
+            text: HarmoniaStrings.theme_reset_btn;
+            variant: "secondary";
+            compact: true;
+            clicked => { root.reset-default(); }
+        }
+        if root.theme-dirty: Text {
+            text: HarmoniaStrings.theme_preview_notice;
+            font-size: HarmoniaTheme.font-meta;
+            color: HarmoniaTheme.accent-bright;
+            vertical-alignment: center;
+        }
+    }
+
+    // Saved Palettes + Save Current as Named Palette
+    VerticalLayout {
+        spacing: HarmoniaTheme.space-sm;
+
+        Text {
+            text: HarmoniaStrings.theme_palettes_label;
+            font-size: HarmoniaTheme.font-meta;
+            font-weight: 600;
+            color: HarmoniaTheme.text-secondary;
+        }
+
+        Flickable {
+            height: 36px;
+            interactive: pal-row.preferred-width > self.width;
+            content-width: pal-row.preferred-width;
+
+            pal-row := HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                height: 36px;
+                spacing: 8px;
+
+                for pal in root.palettes: Rectangle {
+                    height: 34px;
+                    width: pal-inner.preferred-width;
+                    border-radius: HarmoniaTheme.radius-control;
+                    background: pal.is_active ? HarmoniaTheme.accent-subtle-bg : HarmoniaTheme.glass-elevated;
+                    border-width: pal.is_active ? 1px : 0px;
+                    border-color: HarmoniaTheme.accent-bright;
+                    inner-shadow-offset-y: 1px;
+                    inner-shadow-blur: 6px;
+                    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+                    accessible-role: button;
+                    accessible-label: pal.name;
+                    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                    pal-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-palette(pal.id); }
+                    }
+
+                    pal-inner := HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+
+                        Rectangle {
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 7px;
+                            background: pal.accent_color;
+                            border-width: 1px;
+                            border-color: HarmoniaTheme.border-highlight;
+                        }
+
+                        Text {
+                            text: pal.name;
+                            font-size: HarmoniaTheme.font-meta;
+                            font-weight: pal.is_active ? 600 : 500;
+                            color: pal.is_active ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                            vertical-alignment: center;
+                        }
+
+                        if !pal.is_builtin: Rectangle {
+                            y: (parent.height - 20px) / 2;
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 5px;
+                            background: del-touch.has-hover ? HarmoniaTheme.status-error-bg : transparent;
+                            del-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.delete-custom-palette(pal.id); }
+                            }
+                            IconTrash {
+                                x: (parent.width - 12px) / 2;
+                                y: (parent.height - 12px) / 2;
+                                width: 12px;
+                                height: 12px;
+                                icon-color: HarmoniaTheme.status-error;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: HarmoniaTheme.space-sm;
+
+            GlassInput {
+                horizontal-stretch: 1;
+                text <=> root.palette-name-input;
+                placeholder: HarmoniaStrings.theme_palette_name_placeholder;
+                control-height: 32px;
+                accepted(v) => { root.save-custom-palette(v); }
+            }
+
+            GlassButton {
+                text: HarmoniaStrings.theme_save_palette_btn;
+                variant: "secondary";
+                compact: true;
+                clicked => { root.save-custom-palette(root.palette-name-input); }
+            }
+        }
+    }
+}

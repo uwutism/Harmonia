@@ -1,0 +1,488 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { AlbumItem, ArtistItem, TrackItem } from "../types.slint";
+import { MobileGlassSurface, MobileGlassRim } from "glass_surface.slint";
+import { IconPlay, IconPlus, IconMore, IconTracks, IconArtists, IconDownload, IconCheck, IconClose, IconRefresh } from "icons.slint";
+import { TouchIconButton } from "touch_button.slint";
+
+export component MobileAlbumCard inherits Rectangle {
+    in property <AlbumItem> album;
+    callback clicked();
+    callback play-clicked();
+
+    border-radius: HarmoniaTheme.radius-md;
+    background: card-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 8px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.album.title;
+
+    animate background { duration: card-touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    MobileGlassRim {
+        width: 100%;
+        height: 100%;
+        tier: "card";
+        radius: parent.border-radius;
+        active: card-touch.pressed;
+    }
+
+    card-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        Rectangle {
+            width: parent.width - 20px;
+            height: self.width;
+            border-radius: HarmoniaTheme.radius-sm;
+            background: HarmoniaTheme.bg-surface;
+            clip: true;
+
+            if root.album.has_artwork: Image {
+                width: 100%;
+                height: 100%;
+                source: root.album.artwork;
+                image-fit: cover;
+            }
+            if !root.album.has_artwork: IconTracks {
+                x: (parent.width - 32px) / 2;
+                y: (parent.height - 32px) / 2;
+                width: 32px;
+                height: 32px;
+                icon-color: HarmoniaTheme.text-muted;
+            }
+
+            MobileGlassRim {
+                width: 100%;
+                height: 100%;
+                tier: "card";
+                radius: parent.border-radius;
+                show-sheen: false;
+            }
+
+            // Soft-blue quick-play action badge
+            Rectangle {
+                property <length> badge-sz: (play-touch.pressed && HarmoniaTheme.motion-enable-scale) ? 33px : 36px;
+                x: parent.width - 42px + (36px - self.badge-sz) / 2;
+                y: parent.height - 42px + (36px - self.badge-sz) / 2;
+                width: self.badge-sz;
+                height: self.badge-sz;
+                border-radius: self.badge-sz / 2;
+                background: play-touch.pressed ? HarmoniaTheme.accent-pressed : HarmoniaTheme.accent-primary;
+                drop-shadow-blur: 10px;
+                drop-shadow-offset-y: 3px;
+                drop-shadow-color: HarmoniaTheme.shadow-card;
+                animate background { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+                IconPlay {
+                    x: (parent.width - 15px) / 2 + 1px;
+                    y: (parent.height - 15px) / 2;
+                    width: 15px;
+                    height: 15px;
+                    icon-color: HarmoniaTheme.text-on-accent;
+                }
+                play-touch := TouchArea {
+                    clicked => { root.play-clicked(); }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.album.title;
+                font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.album.artist != "" ? root.album.artist : HarmoniaStrings.unknown_artist;
+                    font-size: 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                    color: HarmoniaTheme.text-secondary;
+                    overflow: elide;
+                }
+                if root.album.year_label != "": Text {
+                    text: root.album.year_label;
+                    font-size: 11px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                    color: HarmoniaTheme.text-muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component MobileArtistRow inherits Rectangle {
+    in property <ArtistItem> artist;
+    callback clicked();
+
+    height: max(66px, artist-row-inner.preferred-height + 10px);
+    border-radius: HarmoniaTheme.radius-md;
+    background: row-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 7px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.artist.name;
+
+    animate background { duration: row-touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    MobileGlassRim {
+        width: 100%;
+        height: 100%;
+        tier: "card";
+        radius: parent.border-radius;
+        active: row-touch.pressed;
+    }
+
+    row-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    artist-row-inner := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 12px;
+
+        Rectangle {
+            y: (parent.height - 46px) / 2;
+            width: 46px;
+            height: 46px;
+            border-radius: 23px;
+            background: HarmoniaTheme.surface-elevated;
+            clip: true;
+
+            if root.artist.has_artwork: Image {
+                width: 100%;
+                height: 100%;
+                source: root.artist.artwork;
+                image-fit: cover;
+            }
+            if !root.artist.has_artwork: IconArtists {
+                x: (parent.width - 20px) / 2;
+                y: (parent.height - 20px) / 2;
+                width: 20px;
+                height: 20px;
+                icon-color: HarmoniaTheme.accent-active;
+            }
+
+            MobileGlassRim {
+                width: 100%;
+                height: 100%;
+                tier: "card";
+                radius: 23px;
+                show-sheen: false;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.artist.name;
+                font-size: 14.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            if root.artist.stats_label != "": Text {
+                text: root.artist.stats_label;
+                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                color: HarmoniaTheme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component MobileTrackRow inherits Rectangle {
+    in property <TrackItem> track;
+    in property <int> row-index: 0;
+    in property <bool> is-playing: false;
+    in property <bool> show-artwork: true;
+    in property <bool> show-number: false;
+    in property <bool> clickable-artists: false;
+    in property <bool> is-lite: false;
+    callback play-clicked();
+    callback queue-clicked();
+    callback add-to-playlist-clicked();
+    callback quick-download-clicked();
+    callback more-clicked();
+    callback artist-clicked(string);
+
+    height: max(58px, track-row-inner.preferred-height);
+    border-radius: HarmoniaTheme.radius-md;
+    background: root.is-playing
+        ? HarmoniaTheme.accent-subtle-bg
+        : (row-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg);
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 7px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.track.title;
+
+    animate background { duration: row-touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    MobileGlassRim {
+        width: 100%;
+        height: 100%;
+        tier: "card";
+        radius: parent.border-radius;
+        accent: root.is-playing;
+        show-sheen: root.is-playing;
+    }
+
+    row-touch := TouchArea {
+        clicked => { root.play-clicked(); }
+    }
+
+    if root.is-playing: Rectangle {
+        x: 3px;
+        y: (parent.height - 26px) / 2;
+        width: 3px;
+        height: 26px;
+        border-radius: 1.5px;
+        background: HarmoniaTheme.accent-active;
+    }
+
+    track-row-inner := HorizontalLayout {
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        padding-left: 12px;
+        padding-right: 6px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+
+        if root.show-number: Rectangle {
+            width: 24px;
+            if root.is-playing: IconPlay {
+                x: (parent.width - 14px) / 2 + 1px;
+                y: (parent.height - 14px) / 2;
+                width: 14px;
+                height: 14px;
+                icon-color: HarmoniaTheme.accent-active;
+            }
+            if !root.is-playing: Text {
+                text: root.track.track_number > 0 ? root.track.track_number : (root.row-index + 1);
+                font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                color: HarmoniaTheme.text-secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.show-artwork: Rectangle {
+            y: (parent.height - 44px) / 2;
+            width: 44px;
+            height: 44px;
+            border-radius: HarmoniaTheme.radius-sm;
+            background: HarmoniaTheme.surface-card;
+            clip: true;
+
+            if root.track.has_artwork: Image {
+                width: 100%;
+                height: 100%;
+                source: root.track.artwork;
+                image-fit: cover;
+            }
+            if !root.track.has_artwork: IconTracks {
+                x: (parent.width - 18px) / 2;
+                y: (parent.height - 18px) / 2;
+                width: 18px;
+                height: 18px;
+                icon-color: root.is-playing ? HarmoniaTheme.accent-active : HarmoniaTheme.text-muted;
+            }
+
+            MobileGlassRim {
+                width: 100%;
+                height: 100%;
+                tier: "card";
+                radius: parent.border-radius;
+                show-sheen: false;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.track.title;
+                font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                font-weight: root.is-playing ? 600 : 500;
+                color: root.is-playing ? HarmoniaTheme.accent-active : HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+
+            if !root.clickable-artists || root.track.artist_credits.length == 0: Text {
+                text: (root.track.artist != "" ? root.track.artist : HarmoniaStrings.unknown_artist)
+                    + (root.track.duration_label != "" ? (" · " + root.track.duration_label) : "");
+                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                color: HarmoniaTheme.text-secondary;
+                overflow: elide;
+            }
+
+            if root.clickable-artists && root.track.artist_credits.length > 0: HorizontalLayout {
+                height: max(22px, track-credits-row.preferred-height);
+                spacing: 0px;
+                alignment: start;
+
+                credits-flick := Flickable {
+                    horizontal-stretch: 1;
+                    height: max(22px, track-credits-row.preferred-height);
+                    interactive: track-credits-row.preferred-width > self.width;
+                    content-width: track-credits-row.preferred-width;
+
+                    track-credits-row := HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        height: max(22px, self.preferred-height);
+                        spacing: 0px;
+                        alignment: start;
+
+                        for ac[idx] in root.track.artist_credits: HorizontalLayout {
+                            spacing: 0px;
+                            if idx > 0: Text {
+                                text: ", ";
+                                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                                color: HarmoniaTheme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                height: max(22px, ar-link-txt.preferred-height);
+                                width: ar-link-txt.preferred-width;
+                                accessible-role: button;
+                                accessible-label: ac.name;
+
+                                ar-link-txt := Text {
+                                    text: ac.name;
+                                    font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                                    font-weight: 600;
+                                    color: ac.id != ""
+                                        ? (ar-link-touch.pressed ? HarmoniaTheme.accent-pressed : HarmoniaTheme.accent-active)
+                                        : HarmoniaTheme.text-secondary;
+                                    vertical-alignment: center;
+                                }
+
+                                ar-link-touch := TouchArea {
+                                    enabled: ac.id != "";
+                                    clicked => {
+                                        if ac.id != "" {
+                                            root.artist-clicked(ac.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.track.duration_label != "": Text {
+                            text: " · " + root.track.duration_label;
+                            font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                            color: HarmoniaTheme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.is-lite: TouchIconButton {
+            y: (parent.height - 38px) / 2;
+            size: 38px;
+            label: root.track.download_state == "downloaded"
+                ? HarmoniaStrings.download_state_downloaded
+                : ((root.track.download_state == "downloading" || root.track.download_state == "queued")
+                    ? HarmoniaStrings.download_cancel
+                    : (root.track.download_state == "failed" ? HarmoniaStrings.download_retry : HarmoniaStrings.download_action));
+            clicked => { root.quick-download-clicked(); }
+
+            if root.track.download_state == "downloaded": IconCheck {
+                x: (parent.width - 17px) / 2;
+                y: (parent.height - 17px) / 2;
+                width: 17px;
+                height: 17px;
+                icon-color: HarmoniaTheme.accent-active;
+            }
+            if root.track.download_state == "downloading" || root.track.download_state == "queued": IconClose {
+                x: (parent.width - 16px) / 2;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                icon-color: root.track.download_state == "downloading" ? HarmoniaTheme.accent-primary : HarmoniaTheme.status-warning;
+            }
+            if root.track.download_state == "failed": IconRefresh {
+                x: (parent.width - 16px) / 2;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                icon-color: HarmoniaTheme.status-warning;
+            }
+            if root.track.download_state == "" || root.track.download_state == "cancelled": IconDownload {
+                x: (parent.width - 17px) / 2;
+                y: (parent.height - 17px) / 2;
+                width: 17px;
+                height: 17px;
+                icon-color: HarmoniaTheme.text-secondary;
+            }
+        }
+
+        TouchIconButton {
+            y: (parent.height - 38px) / 2;
+            size: 38px;
+            label: HarmoniaStrings.playlist_add_action_label;
+            clicked => { root.add-to-playlist-clicked(); }
+            IconPlus {
+                x: (parent.width - 17px) / 2;
+                y: (parent.height - 17px) / 2;
+                width: 17px;
+                height: 17px;
+                icon-color: HarmoniaTheme.accent-active;
+            }
+        }
+
+        TouchIconButton {
+            y: (parent.height - 38px) / 2;
+            size: 38px;
+            label: root.track.title;
+            clicked => { root.more-clicked(); }
+            IconMore {
+                x: (parent.width - 17px) / 2;
+                y: (parent.height - 17px) / 2;
+                width: 17px;
+                height: 17px;
+                icon-color: HarmoniaTheme.text-secondary;
+            }
+        }
+    }
+
+    if !root.is-lite && (root.track.download_state == "downloading" || root.track.download_state == "queued"): Rectangle {
+        x: 10px;
+        y: parent.height - 3px;
+        width: max(8px, (parent.width - 20px) * clamp(root.track.download_progress, 0.05, 1.0));
+        height: 2px;
+        border-radius: 1px;
+        background: root.track.download_state == "downloading" ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-muted;
+    }
+}

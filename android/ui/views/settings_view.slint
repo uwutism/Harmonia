@@ -1,0 +1,1163 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { DiscoveredServerItem, DownloadQualityOption, DownloadedTrackItem, LanguageOption, StreamCacheLimitOption, ThemePaletteItem } from "../types.slint";
+import { TouchButton } from "../components/touch_button.slint";
+import { TouchInput } from "../components/touch_input.slint";
+import { TouchSelect } from "../components/touch_select.slint";
+import { TouchThemeEditor } from "../components/touch_theme_editor.slint";
+import { MobileGlassSurface, MobileGlassRim } from "../components/glass_surface.slint";
+
+export component SettingsView inherits Rectangle {
+    in property <bool> is-lite: false;
+    in property <string> lite-folder-label: "";
+    in property <string> lite-scan-status: "";
+    in property <bool> lite-scanning: false;
+    in-out property <string> server-url: "";
+    in property <string> server-identity: "";
+    in property <string> status-text: "";
+    in property <bool> connected: false;
+    in property <bool> has-error: false;
+    in property <bool> has-token: false;
+    in property <[DiscoveredServerItem]> discovered-servers: [];
+    in property <bool> discovering-servers: false;
+    in property <string> discovery-status: "";
+    in property <string> current-locale: "ru";
+    in property <[LanguageOption]> available-languages: [];
+    in property <string> appearance-mode: "dark";
+    in property <string> reduced-motion-mode: "system";
+    in property <string> theme-target: "accent";
+    in-out property <string> theme-hex-input: "#78BFE8";
+    in-out property <string> theme-rgb-r: "120";
+    in-out property <string> theme-rgb-g: "191";
+    in-out property <string> theme-rgb-b: "232";
+    in-out property <string> theme-palette-name: "";
+    in property <float> theme-picker-h: 202.0;
+    in property <float> theme-picker-s: 0.48;
+    in property <float> theme-picker-v: 0.91;
+    in property <color> theme-picker-hue-color: #00A6FF;
+    in property <color> theme-preview-swatch: #78BFE8;
+    in property <bool> theme-dirty: false;
+    in property <string> theme-error: "";
+    in property <[ThemePaletteItem]> theme-palettes: [];
+    in property <string> cache-summary: "";
+    in property <string> download-quality: "original";
+    in property <[DownloadQualityOption]> download-quality-options: [];
+    in property <bool> download-over-mobile-data: false;
+    in property <string> downloads-summary: "";
+    in property <bool> stream-auto-network: true;
+    in property <string> stream-quality-global: "original";
+    in property <string> stream-quality-wifi: "original";
+    in property <string> stream-quality-mobile: "original";
+    in property <string> stream-active-summary: "";
+    in property <string> stream-quality-error: "";
+    in property <[DownloadQualityOption]> stream-quality-options: [];
+    in property <string> storage-total-summary: "";
+    in property <string> storage-downloads-summary: "";
+    in property <string> storage-stream-cache-summary: "";
+    in property <string> storage-artwork-cache-summary: "";
+    in property <string> storage-status-note: "";
+    in property <bool> storage-busy: false;
+    in property <int> stream-cache-limit-mb: 256;
+    in property <[StreamCacheLimitOption]> stream-cache-limit-options: [];
+    in property <[DownloadedTrackItem]> downloaded-tracks: [];
+    in property <int> downloaded-selected-count: 0;
+    in property <length> top-clearance: 72px;
+    in property <length> bottom-clearance: 84px;
+
+    callback test-connection();
+    callback discover-servers();
+    callback select-discovered-server(string);
+    callback locale-selected(string);
+    callback appearance-mode-selected(string);
+    callback reduced-motion-mode-selected(string);
+    callback theme-target-selected(string);
+    callback theme-hsv-changed(float, float, float);
+    callback theme-hex-submitted(string);
+    callback theme-rgb-submitted(string, string, string);
+    callback theme-save();
+    callback theme-cancel-preview();
+    callback theme-reset-default();
+    callback theme-select-palette(string);
+    callback theme-save-palette(string);
+    callback theme-delete-palette(string);
+    callback clear-cache();
+    callback download-quality-selected(string);
+    callback download-over-mobile-data-toggled(bool);
+    callback open-downloads();
+    callback clear-downloads();
+    callback stream-auto-network-toggled(bool);
+    callback stream-quality-global-selected(string);
+    callback stream-quality-wifi-selected(string);
+    callback stream-quality-mobile-selected(string);
+    callback stream-cache-limit-selected(int);
+    callback clear-stream-cache();
+    callback clear-artwork-cache();
+    callback reconcile-storage();
+    callback toggle-download-select(string);
+    callback remove-download(string);
+    callback remove-selected-downloads();
+    callback disconnect();
+    callback open-pairing();
+    callback select-music-folder();
+    callback rescan-music-folder();
+
+    background: transparent;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            width: sv.visible-width;
+            padding-top: root.top-clearance;
+            padding-left: HarmoniaTheme.space-lg;
+            padding-right: HarmoniaTheme.space-lg;
+            padding-bottom: root.bottom-clearance;
+            spacing: HarmoniaTheme.space-md;
+            alignment: start;
+
+            Text {
+                text: HarmoniaStrings.settings_title;
+                font-size: 25px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                font-weight: 700;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+
+            // Connection Section Card
+            if !root.is-lite: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: conn-col.preferred-height;
+                border-width: root.has-error ? 1px : 0px;
+                border-color: root.has-error ? HarmoniaTheme.status-error-border : transparent;
+
+                conn-col := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: HarmoniaStrings.settings_server_label;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 500;
+                        color: HarmoniaTheme.text-secondary;
+                    }
+                    TouchInput {
+                        text <=> root.server-url;
+                        placeholder: "http://100.x.y.z:8083";
+                        accepted => { root.test-connection(); }
+                    }
+
+                    if root.server-identity != "": Text {
+                        text: HarmoniaStrings.settings_server_identity_prefix + root.server-identity;
+                        font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: root.has-token ? HarmoniaStrings.settings_token_saved : HarmoniaStrings.settings_token_missing;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: root.has-token ? HarmoniaTheme.accent-active : HarmoniaTheme.text-muted;
+                        wrap: word-wrap;
+                    }
+
+                    if root.status-text != "": Text {
+                        text: root.status-text;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 500;
+                        color: root.has-error
+                            ? HarmoniaTheme.status-error
+                            : (root.connected ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary);
+                        wrap: word-wrap;
+                    }
+
+                    VerticalLayout {
+                        spacing: 8px;
+                        TouchButton {
+                            text: HarmoniaStrings.settings_connect_btn;
+                            variant: "primary";
+                            clicked => { root.test-connection(); }
+                        }
+                        TouchButton {
+                            text: HarmoniaStrings.pairing_discover_btn;
+                            variant: "secondary";
+                            enabled: !root.discovering-servers;
+                            clicked => { root.discover-servers(); }
+                        }
+                        TouchButton {
+                            text: HarmoniaStrings.devices_connect_desktop;
+                            variant: "secondary";
+                            clicked => { root.open-pairing(); }
+                        }
+                    }
+
+                    if root.discovery-status != "": Text {
+                        text: root.discovery-status;
+                        font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    if root.discovered-servers.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        for srv in root.discovered-servers: Rectangle {
+                            height: max(46px, srv-lbl.preferred-height + 16px);
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: srv-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-elevated;
+                            clip: true;
+                            MobileGlassRim {
+                                width: 100%; height: 100%;
+                                tier: "card";
+                                radius: parent.border-radius;
+                                accent: true;
+                            }
+                            srv-touch := TouchArea {
+                                clicked => { root.select-discovered-server(srv.primary_url); }
+                            }
+                            VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                alignment: center;
+                                srv-lbl := Text {
+                                    text: srv.server_name + " · " + srv.primary_url;
+                                    font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: 600;
+                                    color: HarmoniaTheme.accent-active;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.has-token || root.connected: TouchButton {
+                        text: HarmoniaStrings.settings_disconnect;
+                        variant: "danger";
+                        clicked => { root.disconnect(); }
+                    }
+                }
+            }
+
+            // Lite Music Folder Card
+            if root.is-lite: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: lite-folder-col.preferred-height;
+
+                lite-folder-col := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: HarmoniaStrings.lite_music_folder_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    Text {
+                        text: root.lite-folder-label != "" ? root.lite-folder-label : HarmoniaStrings.lite_no_folder_selected;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: root.lite-folder-label != "" ? HarmoniaTheme.text-primary : HarmoniaTheme.text-muted;
+                        wrap: word-wrap;
+                    }
+
+                    if root.lite-scan-status != "": Text {
+                        text: root.lite-scan-status;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 500;
+                        color: HarmoniaTheme.accent-active;
+                        wrap: word-wrap;
+                    }
+
+                    VerticalLayout {
+                        spacing: 8px;
+                        TouchButton {
+                            text: HarmoniaStrings.lite_choose_folder;
+                            variant: "primary";
+                            enabled: !root.lite-scanning;
+                            clicked => { root.select-music-folder(); }
+                        }
+                        TouchButton {
+                            text: HarmoniaStrings.lite_rescan_folder;
+                            variant: "secondary";
+                            enabled: !root.lite-scanning && root.lite-folder-label != "";
+                            clicked => { root.rescan-music-folder(); }
+                        }
+                    }
+                }
+            }
+
+            // Offline Downloads Card (Full edition only)
+            if !root.is-lite: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: dl-col.preferred-height;
+
+                dl-col := VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: HarmoniaStrings.settings_downloads_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    Text {
+                        text: HarmoniaStrings.settings_download_quality;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        for qopt in root.download-quality-options: Rectangle {
+                            height: max(42px, qopt-txt.preferred-height + 14px);
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: qopt.id == root.download-quality
+                                ? HarmoniaTheme.accent-subtle-bg
+                                : (qopt-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-input-bg);
+                            border-width: qopt.id == root.download-quality ? 1px : 0px;
+                            border-color: HarmoniaTheme.accent-border;
+                            clip: true;
+                            accessible-role: button;
+                            accessible-label: qopt.label;
+
+                            qopt-touch := TouchArea {
+                                clicked => { root.download-quality-selected(qopt.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+
+                                qopt-txt := Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: qopt.label;
+                                    font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: qopt.id == root.download-quality ? 600 : 400;
+                                    color: qopt.id == root.download-quality ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if qopt.id == root.download-quality: Rectangle {
+                                    y: (parent.height - 8px) / 2;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: HarmoniaTheme.accent-primary;
+                                }
+                            }
+                        }
+                    }
+
+                    // Download over mobile data toggle (Wi-Fi only default = false)
+                    Rectangle {
+                        height: max(44px, mob-dl-txt.preferred-height + 16px);
+                        border-radius: HarmoniaTheme.radius-md;
+                        background: root.download-over-mobile-data ? HarmoniaTheme.accent-subtle-bg : HarmoniaTheme.glass-input-bg;
+                        border-width: root.download-over-mobile-data ? 1px : 0px;
+                        border-color: HarmoniaTheme.accent-border;
+                        clip: true;
+                        accessible-role: checkbox;
+                        accessible-label: HarmoniaStrings.settings_download_over_mobile;
+
+                        TouchArea {
+                            clicked => { root.download-over-mobile-data-toggled(!root.download-over-mobile-data); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            mob-dl-txt := Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: HarmoniaStrings.settings_download_over_mobile;
+                                font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: root.download-over-mobile-data ? 600 : 400;
+                                color: root.download-over-mobile-data ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            Rectangle {
+                                y: (parent.height - 22px) / 2;
+                                width: 38px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: root.download-over-mobile-data ? HarmoniaTheme.accent-primary : HarmoniaTheme.glass-chip-bg;
+                                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                                Rectangle {
+                                    x: root.download-over-mobile-data ? parent.width - 19px : 3px;
+                                    y: 3px;
+                                    width: 16px;
+                                    height: 16px;
+                                    border-radius: 8px;
+                                    background: HarmoniaTheme.text-on-accent;
+                                    animate x { duration: HarmoniaTheme.dur-state; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: HarmoniaStrings.settings_download_wifi_only_note;
+                        font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                        color: HarmoniaTheme.text-muted;
+                        wrap: word-wrap;
+                    }
+
+                    if root.downloads-summary != "": Text {
+                        text: root.downloads-summary;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-primary;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.downloads_open_btn;
+                            variant: "primary";
+                            compact: true;
+                            clicked => { root.open-downloads(); }
+                        }
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.settings_downloads_clear;
+                            variant: "secondary";
+                            compact: true;
+                            clicked => { root.clear-downloads(); }
+                        }
+                    }
+                }
+            }
+
+            // Streaming Quality & Network Profiles Card (Stage 5C, Android Full only)
+            if !root.is-lite: MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: sq-col.preferred-height;
+
+                sq-col := VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: HarmoniaStrings.settings_streaming_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    if root.stream-active-summary != "": Text {
+                        text: root.stream-active-summary;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.accent-active;
+                        wrap: word-wrap;
+                    }
+
+                    if root.stream-quality-error != "": Text {
+                        text: root.stream-quality-error;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.status-error;
+                        wrap: word-wrap;
+                    }
+
+                    // Master toggle: Automatic Network Quality
+                    Rectangle {
+                        height: max(44px, auto-txt.preferred-height + 16px);
+                        border-radius: HarmoniaTheme.radius-md;
+                        background: root.stream-auto-network ? HarmoniaTheme.accent-subtle-bg : HarmoniaTheme.glass-input-bg;
+                        border-width: root.stream-auto-network ? 1px : 0px;
+                        border-color: HarmoniaTheme.accent-border;
+                        clip: true;
+                        accessible-role: checkbox;
+                        accessible-label: HarmoniaStrings.settings_stream_auto_network;
+
+                        TouchArea {
+                            clicked => { root.stream-auto-network-toggled(!root.stream-auto-network); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            auto-txt := Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: HarmoniaStrings.settings_stream_auto_network;
+                                font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                font-weight: root.stream-auto-network ? 600 : 400;
+                                color: root.stream-auto-network ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            Rectangle {
+                                y: (parent.height - 22px) / 2;
+                                width: 38px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: root.stream-auto-network ? HarmoniaTheme.accent-primary : HarmoniaTheme.glass-chip-bg;
+                                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+                                Rectangle {
+                                    x: root.stream-auto-network ? parent.width - 19px : 3px;
+                                    y: 3px;
+                                    width: 16px;
+                                    height: 16px;
+                                    border-radius: 8px;
+                                    background: HarmoniaTheme.text-on-accent;
+                                    animate x { duration: HarmoniaTheme.dur-state; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.stream-auto-network: VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: HarmoniaStrings.settings_stream_quality_global;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        for sqopt in root.stream-quality-options: Rectangle {
+                            height: max(40px, sqg-txt.preferred-height + 12px);
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: sqopt.id == root.stream-quality-global
+                                ? HarmoniaTheme.accent-subtle-bg
+                                : (sqg-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-input-bg);
+                            border-width: sqopt.id == root.stream-quality-global ? 1px : 0px;
+                            border-color: HarmoniaTheme.accent-border;
+                            clip: true;
+
+                            sqg-touch := TouchArea {
+                                clicked => { root.stream-quality-global-selected(sqopt.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+
+                                sqg-txt := Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: sqopt.label;
+                                    font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: sqopt.id == root.stream-quality-global ? 600 : 400;
+                                    color: sqopt.id == root.stream-quality-global ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if sqopt.id == root.stream-quality-global: Rectangle {
+                                    y: (parent.height - 8px) / 2;
+                                    width: 8px; height: 8px; border-radius: 4px;
+                                    background: HarmoniaTheme.accent-primary;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.stream-auto-network: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: HarmoniaStrings.settings_stream_quality_wifi;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        for wopt in root.stream-quality-options: Rectangle {
+                            height: max(38px, sqw-txt.preferred-height + 12px);
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: wopt.id == root.stream-quality-wifi
+                                ? HarmoniaTheme.accent-subtle-bg
+                                : (sqw-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-input-bg);
+                            border-width: wopt.id == root.stream-quality-wifi ? 1px : 0px;
+                            border-color: HarmoniaTheme.accent-border;
+                            clip: true;
+
+                            sqw-touch := TouchArea {
+                                clicked => { root.stream-quality-wifi-selected(wopt.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+
+                                sqw-txt := Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: wopt.label;
+                                    font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: wopt.id == root.stream-quality-wifi ? 600 : 400;
+                                    color: wopt.id == root.stream-quality-wifi ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if wopt.id == root.stream-quality-wifi: Rectangle {
+                                    y: (parent.height - 8px) / 2;
+                                    width: 8px; height: 8px; border-radius: 4px;
+                                    background: HarmoniaTheme.accent-primary;
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: HarmoniaStrings.settings_stream_quality_mobile;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        for mopt in root.stream-quality-options: Rectangle {
+                            height: max(38px, sqm-txt.preferred-height + 12px);
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: mopt.id == root.stream-quality-mobile
+                                ? HarmoniaTheme.accent-subtle-bg
+                                : (sqm-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-input-bg);
+                            border-width: mopt.id == root.stream-quality-mobile ? 1px : 0px;
+                            border-color: HarmoniaTheme.accent-border;
+                            clip: true;
+
+                            sqm-touch := TouchArea {
+                                clicked => { root.stream-quality-mobile-selected(mopt.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+
+                                sqm-txt := Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: mopt.label;
+                                    font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: mopt.id == root.stream-quality-mobile ? 600 : 400;
+                                    color: mopt.id == root.stream-quality-mobile ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if mopt.id == root.stream-quality-mobile: Rectangle {
+                                    y: (parent.height - 8px) / 2;
+                                    width: 8px; height: 8px; border-radius: 4px;
+                                    background: HarmoniaTheme.accent-primary;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Storage Management Card (Stage 5D: Full = Downloads + Stream Cache + Artwork; Lite = Artwork only)
+            MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: storage-col.preferred-height;
+
+                storage-col := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: HarmoniaStrings.storage_section_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    if !root.is-lite && root.storage-total-summary != "": HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: HarmoniaStrings.storage_total_label;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.storage-total-summary;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            font-weight: 600;
+                            color: HarmoniaTheme.accent-bright;
+                        }
+                    }
+
+                    if !root.is-lite: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: HarmoniaStrings.storage_downloads_label;
+                            font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        if root.storage-downloads-summary != "": Text {
+                            text: root.storage-downloads-summary;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-primary;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if !root.is-lite: Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    if !root.is-lite: VerticalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: HarmoniaStrings.storage_stream_cache_label;
+                            font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        if root.storage-stream-cache-summary != "": Text {
+                            text: root.storage-stream-cache-summary;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-primary;
+                            wrap: word-wrap;
+                        }
+
+                        if root.stream-cache-limit-options.length > 0: VerticalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: HarmoniaStrings.storage_stream_cache_limit_label;
+                                font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                color: HarmoniaTheme.text-secondary;
+                            }
+                            for lim in root.stream-cache-limit-options: Rectangle {
+                                height: max(38px, lim-txt.preferred-height + 12px);
+                                border-radius: HarmoniaTheme.radius-md;
+                                background: lim.limit_mb == root.stream-cache-limit-mb
+                                    ? HarmoniaTheme.accent-subtle-bg
+                                    : (lim-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-input-bg);
+                                border-width: lim.limit_mb == root.stream-cache-limit-mb ? 1px : 0px;
+                                border-color: HarmoniaTheme.accent-border;
+                                clip: true;
+                                accessible-role: button;
+                                accessible-label: lim.label;
+
+                                lim-touch := TouchArea {
+                                    enabled: !root.storage-busy;
+                                    clicked => { root.stream-cache-limit-selected(lim.limit_mb); }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+
+                                    lim-txt := Text {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text: lim.label;
+                                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                        font-weight: lim.limit_mb == root.stream-cache-limit-mb ? 600 : 400;
+                                        color: lim.limit_mb == root.stream-cache-limit-mb ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+
+                                    if lim.limit_mb == root.stream-cache-limit-mb: Rectangle {
+                                        y: (parent.height - 8px) / 2;
+                                        width: 8px; height: 8px; border-radius: 4px;
+                                        background: HarmoniaTheme.accent-primary;
+                                    }
+                                }
+                            }
+                        }
+
+                        TouchButton {
+                            text: HarmoniaStrings.storage_clear_stream_cache_btn;
+                            variant: "secondary";
+                            compact: true;
+                            enabled: !root.storage-busy;
+                            clicked => { root.clear-stream-cache(); }
+                        }
+                    }
+
+                    if !root.is-lite: Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    // Artwork Cache (Full & Lite — never touches Lite's local music folder)
+                    VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: HarmoniaStrings.storage_artwork_cache_label;
+                            font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        if root.storage-artwork-cache-summary != "" || root.cache-summary != "": Text {
+                            text: root.storage-artwork-cache-summary != "" ? root.storage-artwork-cache-summary : root.cache-summary;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-primary;
+                            wrap: word-wrap;
+                        }
+                        TouchButton {
+                            text: HarmoniaStrings.storage_clear_artwork_cache_btn;
+                            variant: "secondary";
+                            compact: true;
+                            enabled: !root.storage-busy;
+                            clicked => { root.clear-artwork-cache(); }
+                        }
+                    }
+
+                    if !root.is-lite: Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    if !root.is-lite: TouchButton {
+                        text: HarmoniaStrings.storage_reconcile_btn;
+                        variant: "secondary";
+                        compact: true;
+                        enabled: !root.storage-busy;
+                        clicked => { root.reconcile-storage(); }
+                    }
+
+                    if root.storage-status-note != "": Text {
+                        text: root.storage-status-note;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 500;
+                        color: HarmoniaTheme.accent-active;
+                        wrap: word-wrap;
+                    }
+
+                    if !root.is-lite: Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    if !root.is-lite: VerticalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: HarmoniaStrings.storage_downloaded_tracks_title;
+                            font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            font-weight: 600;
+                            color: HarmoniaTheme.text-primary;
+                        }
+
+                        if root.downloaded-tracks.length == 0: Text {
+                            text: HarmoniaStrings.storage_downloaded_tracks_empty;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-muted;
+                            wrap: word-wrap;
+                        }
+
+                        for dt in root.downloaded-tracks: Rectangle {
+                            height: max(56px, dt-row.preferred-height + 16px);
+                            border-radius: HarmoniaTheme.radius-md;
+                            background: dt.selected
+                                ? HarmoniaTheme.accent-subtle-bg
+                                : HarmoniaTheme.glass-input-bg;
+                            border-width: dt.selected ? 1px : 0px;
+                            border-color: HarmoniaTheme.accent-border;
+                            clip: true;
+
+                            dt-row := HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 10px;
+
+                                // Multi-select toggle pill
+                                Rectangle {
+                                    y: (parent.height - 22px) / 2;
+                                    width: 22px;
+                                    height: 22px;
+                                    border-radius: 6px;
+                                    background: dt.selected ? HarmoniaTheme.accent-primary : transparent;
+                                    border-width: 1.5px;
+                                    border-color: dt.selected ? HarmoniaTheme.accent-primary : HarmoniaTheme.border-standard;
+
+                                    TouchArea {
+                                        enabled: !root.storage-busy;
+                                        clicked => { root.toggle-download-select(dt.id); }
+                                    }
+
+                                    if dt.selected: Rectangle {
+                                        x: 6px; y: 6px;
+                                        width: 10px; height: 10px;
+                                        border-radius: 2px;
+                                        background: HarmoniaTheme.text-on-accent;
+                                    }
+                                }
+
+                                // Track metadata
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    spacing: 2px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            text: dt.title;
+                                            font-size: 13.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                            font-weight: 600;
+                                            color: HarmoniaTheme.text-primary;
+                                            overflow: elide;
+                                        }
+                                        if dt.is_playing: Rectangle {
+                                            height: 18px;
+                                            width: play-badge-txt.preferred-width + 10px;
+                                            border-radius: 9px;
+                                            background: HarmoniaTheme.accent-subtle-bg;
+                                            border-width: 1px;
+                                            border-color: HarmoniaTheme.accent-border;
+                                            play-badge-txt := Text {
+                                                text: HarmoniaStrings.storage_active_playing_badge;
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                color: HarmoniaTheme.accent-bright;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        text: dt.album != "" ? (dt.artist + " · " + dt.album) : dt.artist;
+                                        font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                        color: HarmoniaTheme.text-secondary;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        text: dt.quality_label + " · " + dt.size_label + (dt.status_label != "" ? (" · " + dt.status_label) : "");
+                                        font-size: 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                        color: HarmoniaTheme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                TouchButton {
+                                    y: (parent.height - self.height) / 2;
+                                    text: HarmoniaStrings.storage_track_delete_btn;
+                                    variant: "danger";
+                                    compact: true;
+                                    enabled: !root.storage-busy;
+                                    clicked => { root.remove-download(dt.id); }
+                                }
+                            }
+                        }
+
+                        if root.downloaded-tracks.length > 0: HorizontalLayout {
+                            spacing: 8px;
+                            TouchButton {
+                                horizontal-stretch: 1;
+                                text: root.downloaded-selected-count > 0
+                                    ? (HarmoniaStrings.storage_delete_selected_btn + " (" + root.downloaded-selected-count + ")")
+                                    : HarmoniaStrings.storage_delete_selected_btn;
+                                variant: "secondary";
+                                compact: true;
+                                enabled: !root.storage-busy && root.downloaded-selected-count > 0;
+                                clicked => { root.remove-selected-downloads(); }
+                            }
+                            TouchButton {
+                                horizontal-stretch: 1;
+                                text: HarmoniaStrings.storage_delete_all_downloads_btn;
+                                variant: "danger";
+                                compact: true;
+                                enabled: !root.storage-busy;
+                                clicked => { root.clear-downloads(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Language & Theme Card
+            MobileGlassSurface {
+                level: "card";
+                corner-radius: HarmoniaTheme.radius-lg;
+                height: pref-col.preferred-height;
+
+                pref-col := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: HarmoniaStrings.settings_language;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    TouchSelect {
+                        options: root.available-languages;
+                        current-code: root.current-locale;
+                        placeholder: HarmoniaStrings.settings_language;
+                        selected(code) => { root.locale-selected(code); }
+                    }
+
+                    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    Text {
+                        text: HarmoniaStrings.appearance_section_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    Text {
+                        text: HarmoniaStrings.appearance_mode_label;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.appearance_dark;
+                            variant: "secondary";
+                            compact: true;
+                            active: root.appearance-mode == "dark";
+                            clicked => { root.appearance-mode-selected("dark"); }
+                        }
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.appearance_light;
+                            variant: "secondary";
+                            compact: true;
+                            active: root.appearance-mode == "light";
+                            clicked => { root.appearance-mode-selected("light"); }
+                        }
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.appearance_system;
+                            variant: "secondary";
+                            compact: true;
+                            active: root.appearance-mode == "system";
+                            clicked => { root.appearance-mode-selected("system"); }
+                        }
+                    }
+
+                    Text {
+                        text: HarmoniaStrings.motion_reduced_label;
+                        font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.motion_system;
+                            variant: "secondary";
+                            compact: true;
+                            active: root.reduced-motion-mode == "system";
+                            clicked => { root.reduced-motion-mode-selected("system"); }
+                        }
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.motion_on;
+                            variant: "secondary";
+                            compact: true;
+                            active: root.reduced-motion-mode == "on";
+                            clicked => { root.reduced-motion-mode-selected("on"); }
+                        }
+                        TouchButton {
+                            horizontal-stretch: 1;
+                            text: HarmoniaStrings.motion_off;
+                            variant: "secondary";
+                            compact: true;
+                            active: root.reduced-motion-mode == "off";
+                            clicked => { root.reduced-motion-mode-selected("off"); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    Text {
+                        text: HarmoniaStrings.theme_section_title;
+                        font-size: 15px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    TouchThemeEditor {
+                        theme-target: root.theme-target;
+                        hex-input <=> root.theme-hex-input;
+                        rgb-r-input <=> root.theme-rgb-r;
+                        rgb-g-input <=> root.theme-rgb-g;
+                        rgb-b-input <=> root.theme-rgb-b;
+                        palette-name-input <=> root.theme-palette-name;
+                        picker-h: root.theme-picker-h;
+                        picker-s: root.theme-picker-s;
+                        picker-v: root.theme-picker-v;
+                        picker-hue-color: root.theme-picker-hue-color;
+                        preview-swatch: root.theme-preview-swatch;
+                        theme-dirty: root.theme-dirty;
+                        theme-error: root.theme-error;
+                        palettes: root.theme-palettes;
+
+                        target-selected(t) => { root.theme-target-selected(t); }
+                        hsv-changed(h, s, v) => { root.theme-hsv-changed(h, s, v); }
+                        hex-submitted(hex) => { root.theme-hex-submitted(hex); }
+                        rgb-submitted(r, g, b) => { root.theme-rgb-submitted(r, g, b); }
+                        save-theme => { root.theme-save(); }
+                        cancel-preview => { root.theme-cancel-preview(); }
+                        reset-default => { root.theme-reset-default(); }
+                        select-palette(id) => { root.theme-select-palette(id); }
+                        save-custom-palette(n) => { root.theme-save-palette(n); }
+                        delete-custom-palette(id) => { root.theme-delete-palette(id); }
+                    }
+
+                    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: HarmoniaStrings.settings_audio_cache;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-secondary;
+                        }
+                        if root.cache-summary != "": Text {
+                            text: root.cache-summary;
+                            font-size: 13px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                            color: HarmoniaTheme.text-primary;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    TouchButton {
+                        text: HarmoniaStrings.settings_clear_cache;
+                        variant: "secondary";
+                        compact: true;
+                        clicked => { root.clear-cache(); }
+                    }
+
+                    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+                    Text {
+                        text: HarmoniaStrings.settings_theme + ": " + (HarmoniaTheme.is-light ? HarmoniaStrings.appearance_light : HarmoniaStrings.appearance_dark) + " · " + HarmoniaTheme.material-mode;
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: HarmoniaStrings.settings_version + ": Harmonia Android 0.1.0";
+                        font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        color: HarmoniaTheme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

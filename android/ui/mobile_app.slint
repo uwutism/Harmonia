@@ -1,0 +1,1056 @@
+import { HarmoniaTheme } from "theme.slint";
+import { HarmoniaStrings } from "strings.slint";
+import { AlbumItem, ArtistCreditItem, ArtistItem, DownloadQualityOption, DownloadQueueItem, DownloadedTrackItem, PlaylistItem, PlaylistTrackItem, StreamCacheLimitOption, TrackItem, QueueItem, DeviceItem, DiscoveredServerItem, LanguageOption, ThemePaletteItem } from "types.slint";
+import { IconHarmonia } from "components/icons.slint";
+import { MobileGlassRim } from "components/glass_surface.slint";
+import { MobileNavigationBar } from "components/bottom_nav.slint";
+import { FloatingMiniPlayer } from "components/mini_player.slint";
+import { BatchDownloadSheet, MobileConfirmDialog, TrackActionSheet } from "components/glass_overlay.slint";
+import { HomeView } from "views/home_view.slint";
+import { SearchView } from "views/search_view.slint";
+import { LibraryView } from "views/library_view.slint";
+import { DevicesView } from "views/devices_view.slint";
+import { SettingsView } from "views/settings_view.slint";
+import { PlayerSheet } from "views/player_sheet.slint";
+import { QueueSheet } from "views/queue_sheet.slint";
+import { PairingSheet } from "views/pairing_sheet.slint";
+import { PlaylistEditSheet, AddToPlaylistSheet, PlaylistCropSheet } from "views/playlist_sheets.slint";
+
+export { HarmoniaTheme, HarmoniaStrings, AlbumItem, ArtistCreditItem, ArtistItem, DownloadQualityOption, DownloadQueueItem, DownloadedTrackItem, PlaylistItem, PlaylistTrackItem, StreamCacheLimitOption, TrackItem, QueueItem, DeviceItem, DiscoveredServerItem, LanguageOption, ThemePaletteItem }
+
+export component HarmoniaMobileApp inherits Window {
+    title: HarmoniaStrings.app_title;
+    background: HarmoniaTheme.bg-main;
+    preferred-width: 412px;
+    preferred-height: 915px;
+    min-width: 320px;
+    min-height: 360px;
+
+    // Safe area insets & IME keyboard height injected from Android WindowInsetsCompat / displayCutout
+    in-out property <length> inset-top: 24px;
+    in-out property <length> inset-bottom: 16px;
+    in-out property <length> inset-left: 0px;
+    in-out property <length> inset-right: 0px;
+    in-out property <length> ime-bottom: 0px;
+
+    // Navigation & Sheets
+    in-out property <int> active-tab: 0; // 0=Home, 1=Search, 2=Library, 3=Devices, 4=Settings
+    in-out property <bool> player-open: false;
+    in-out property <bool> queue-open: false;
+    in-out property <bool> pairing-open: false;
+    in-out property <bool> action-sheet-open: false;
+    in-out property <bool> confirm-open: false;
+    in-out property <string> confirm-kind: ""; // "clear_queue" | "disconnect"
+    in-out property <string> confirm-title: "";
+    in-out property <string> confirm-body: "";
+    in-out property <string> confirm-label: "";
+
+    // Connection & Global State
+    in-out property <bool> is-lite: false;
+    in-out property <string> lite-folder-label: "";
+    in-out property <string> lite-scan-status: "";
+    in-out property <bool> lite-scanning: false;
+    in-out property <bool> connected: false;
+    in-out property <bool> has-auth-error: false;
+    in-out property <bool> offline-cached: false;
+    in-out property <string> connection-badge: "";
+    in-out property <string> library-summary: "";
+    in-out property <bool> library-loading: false;
+
+    // Home & Library Data
+    in-out property <[TrackItem]> recent-tracks: [];
+    in-out property <[TrackItem]> added-tracks: [];
+    in-out property <[AlbumItem]> recent-albums: [];
+    in-out property <[ArtistItem]> home-artists: [];
+    in-out property <[AlbumItem]> library-albums: [];
+    in-out property <[ArtistItem]> library-artists: [];
+    in-out property <[TrackItem]> library-tracks: [];
+    in-out property <int> library-sub-tab: 0;
+    in-out property <int> library-sort-mode: 0;
+    in-out property <string> selected-album-id: "";
+    in-out property <AlbumItem> selected-album;
+    in-out property <[TrackItem]> album-tracks: [];
+    in-out property <string> selected-artist-id: "";
+    in-out property <ArtistItem> selected-artist;
+    in-out property <[AlbumItem]> artist-albums: [];
+    in-out property <[TrackItem]> artist-tracks: [];
+
+    // Playlists & Artwork Cropper
+    in-out property <[PlaylistItem]> playlists: [];
+    in-out property <string> selected-playlist-id: "";
+    in-out property <PlaylistItem> selected-playlist;
+    in-out property <[PlaylistTrackItem]> playlist-tracks: [];
+    in-out property <string> playlist-notice: "";
+    in-out property <bool> playlist-edit-open: false;
+    in-out property <bool> playlist-edit-is-rename: false;
+    in-out property <string> playlist-edit-name: "";
+    in-out property <string> playlist-edit-desc: "";
+    in-out property <string> playlist-edit-error: "";
+    in-out property <bool> playlist-edit-busy: false;
+    in-out property <bool> add-playlist-open: false;
+    in-out property <string> add-playlist-track-title: "";
+    in-out property <string> add-playlist-track-artist: "";
+    in-out property <string> add-playlist-quick-name: "";
+    in-out property <string> add-playlist-feedback: "";
+    in-out property <bool> add-playlist-feedback-error: false;
+    in-out property <bool> add-playlist-busy: false;
+    in-out property <bool> playlist-crop-open: false;
+    in-out property <string> playlist-crop-playlist-name: "";
+    in-out property <image> playlist-crop-source-image;
+    in-out property <image> playlist-crop-preview-image;
+    in-out property <bool> playlist-crop-has-image: false;
+    in-out property <float> playlist-crop-x: 0.5;
+    in-out property <float> playlist-crop-y: 0.5;
+    in-out property <float> playlist-crop-scale: 1.0;
+    in-out property <string> playlist-crop-error: "";
+    in-out property <bool> playlist-crop-busy: false;
+
+    // Search
+    in-out property <string> search-query: "";
+    in-out property <bool> search-loading: false;
+    in-out property <string> search-error: "";
+    in-out property <string> search-subtitle: "";
+    in-out property <string> search-best-kind: "";
+    in-out property <string> search-best-id: "";
+    in-out property <string> search-best-title: "";
+    in-out property <string> search-best-subtitle: "";
+    in-out property <image> search-best-artwork;
+    in-out property <bool> search-best-has-artwork: false;
+    in-out property <[TrackItem]> search-songs: [];
+    in-out property <[AlbumItem]> search-albums: [];
+    in-out property <[ArtistItem]> search-artists: [];
+
+    // Playback & Queue
+    in-out property <string> current-track-id: "";
+    in-out property <string> current-track-album-id: "";
+    in-out property <string> current-track-title: "";
+    in-out property <string> current-track-artist: "";
+    in-out property <[ArtistCreditItem]> current-track-artists: [];
+    in-out property <string> current-track-album: "";
+    in-out property <string> current-track-format: "";
+    in-out property <image> current-artwork;
+    in-out property <bool> has-current-artwork: false;
+    in-out property <bool> has-current-track: false;
+    in-out property <bool> is-playing: false;
+    in-out property <bool> shuffle-enabled: false;
+    in-out property <string> repeat-mode: "off";
+    in-out property <float> playback-progress: 0.0;
+    in-out property <int> playback-duration-ms: 0;
+    in-out property <string> elapsed-text: "0:00";
+    in-out property <string> duration-text: "0:00";
+    in-out property <string> stream-error: "";
+    in-out property <[QueueItem]> queue-items: [];
+
+    // Track Context Action Sheet
+    in-out property <string> action-track-id: "";
+    in-out property <string> action-track-title: "";
+    in-out property <string> action-track-artist: "";
+    in-out property <[ArtistCreditItem]> action-track-artists: [];
+    in-out property <string> action-track-album-id: "";
+    in-out property <string> action-track-artist-id: "";
+    in-out property <string> action-track-download-state: "";
+    in-out property <float> action-track-download-progress: 0.0;
+    in-out property <string> action-track-download-quality-label: "";
+    in-out property <string> action-track-download-error: "";
+    in-out property <string> action-track-override-quality: "";
+
+    // Devices & Pairing
+    in-out property <string> devices-subtitle: "";
+    in-out property <[DeviceItem]> devices: [];
+    in-out property <int> devices-revoked-count: 0;
+    in-out property <string> devices-error: "";
+    in-out property <bool> devices-busy: false;
+    in-out property <string> pairing-device-name: "Harmonia Android";
+    in-out property <string> pairing-qr-json: "";
+    in-out property <string> pairing-capability-hex: "";
+    in-out property <string> pairing-status-text: "";
+    in-out property <string> pairing-request-id: "";
+    in-out property <string> pairing-error-text: "";
+    in-out property <bool> pairing-has-pending: false;
+    in-out property <bool> pairing-needs-manual-capability: false;
+    in-out property <bool> pairing-busy: false;
+    in-out property <[DiscoveredServerItem]> discovered-servers: [];
+    in-out property <bool> discovering-servers: false;
+    in-out property <string> discovery-status: "";
+
+    // Settings
+    in-out property <string> server-url: "";
+    in-out property <string> settings-server-identity: "";
+    in-out property <string> settings-status-text: "";
+    in-out property <bool> settings-has-token: false;
+    in-out property <string> current-locale: "ru";
+    in-out property <[LanguageOption]> available-languages: [];
+    in-out property <string> appearance-mode: "dark";
+    in-out property <string> reduced-motion-mode: "system";
+    in-out property <string> theme-target: "accent";
+    in-out property <string> theme-hex-input: "#78BFE8";
+    in-out property <string> theme-rgb-r: "120";
+    in-out property <string> theme-rgb-g: "191";
+    in-out property <string> theme-rgb-b: "232";
+    in-out property <string> theme-palette-name: "";
+    in-out property <float> theme-picker-h: 202.0;
+    in-out property <float> theme-picker-s: 0.48;
+    in-out property <float> theme-picker-v: 0.91;
+    in-out property <color> theme-picker-hue-color: #00A6FF;
+    in-out property <color> theme-preview-swatch: #78BFE8;
+    in-out property <bool> theme-dirty: false;
+    in-out property <string> theme-error: "";
+    in-out property <[ThemePaletteItem]> theme-palettes: [];
+    in-out property <string> cache-summary: "";
+    in-out property <string> download-quality: "original";
+    in-out property <[DownloadQualityOption]> download-quality-options: [];
+    in-out property <bool> download-over-mobile-data: false;
+    in-out property <string> downloads-summary: "";
+    in-out property <[DownloadQueueItem]> downloads-active-list: [];
+    in-out property <[DownloadQueueItem]> downloads-queued-list: [];
+    in-out property <[DownloadQueueItem]> downloads-failed-list: [];
+    in-out property <[DownloadQueueItem]> downloads-completed-list: [];
+    in-out property <bool> downloads-waiting-for-wifi: false;
+    in-out property <string> downloads-screen-summary: "";
+    in-out property <bool> album-download-active: false;
+    in-out property <float> album-download-progress: 0.0;
+    in-out property <string> album-download-summary: "";
+    in-out property <bool> playlist-download-active: false;
+    in-out property <float> playlist-download-progress: 0.0;
+    in-out property <string> playlist-download-summary: "";
+    in-out property <bool> batch-download-open: false;
+    in-out property <string> batch-download-kind: "";
+    in-out property <string> batch-download-target-id: "";
+    in-out property <string> batch-download-title: "";
+    in-out property <string> batch-download-subtitle: "";
+    in-out property <string> batch-download-quality: "original";
+    in-out property <bool> batch-download-wifi-warning: false;
+    in-out property <bool> stream-auto-network: true;
+    in-out property <string> stream-quality-global: "original";
+    in-out property <string> stream-quality-wifi: "original";
+    in-out property <string> stream-quality-mobile: "original";
+    in-out property <string> stream-active-summary: "";
+    in-out property <string> stream-active-badge: "";
+    in-out property <string> stream-quality-note: "";
+    in-out property <string> stream-quality-error: "";
+    in-out property <string> effective-stream-quality: "original";
+    in-out property <[DownloadQualityOption]> stream-quality-options: [];
+    in-out property <string> storage-total-summary: "";
+    in-out property <string> storage-downloads-summary: "";
+    in-out property <string> storage-stream-cache-summary: "";
+    in-out property <string> storage-artwork-cache-summary: "";
+    in-out property <string> storage-status-note: "";
+    in-out property <bool> storage-busy: false;
+    in-out property <int> stream-cache-limit-mb: 256;
+    in-out property <[StreamCacheLimitOption]> stream-cache-limit-options: [];
+    in-out property <[DownloadedTrackItem]> downloaded-tracks: [];
+    in-out property <int> downloaded-selected-count: 0;
+
+    // Callbacks wired directly to Rust state controller
+    callback tab-selected(int);
+    callback sort-changed(int);
+    callback search-edited(string);
+    callback search-submitted(string);
+    callback select-album(string);
+    callback back-to-albums();
+    callback play-album(string, bool);
+    callback queue-album(string);
+    callback select-artist(string);
+    callback back-to-artists();
+    callback play-artist(string);
+    callback play-track(string);
+    callback queue-track(string);
+    callback add-to-playlist(string);
+    callback track-more(string);
+    callback open-create-playlist();
+    callback select-playlist(string);
+    callback back-to-playlists();
+    callback play-playlist(string);
+    callback queue-playlist(string);
+    callback open-rename-playlist(string);
+    callback submit-playlist-edit();
+    callback request-delete-playlist(string);
+    callback move-playlist-track(string, int);
+    callback remove-playlist-track(string);
+    callback add-track-to-selected-playlist(string);
+    callback create-playlist-and-add(string);
+    callback open-playlist-cover-cropper(string);
+    callback pick-playlist-cover-image();
+    callback playlist-crop-changed(float, float, float);
+    callback upload-playlist-cover();
+
+    callback toggle-play-pause();
+    callback next-track();
+    callback prev-track();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback seek-ratio(float);
+    callback select-queue-index(int);
+    callback move-queue-item(int, int);
+    callback remove-queue-item(int);
+    callback confirm-accepted(string);
+
+    callback open-pairing();
+    callback refresh-devices();
+    callback request-delete-revoked-device(string);
+    callback request-delete-all-revoked();
+    callback discover-servers();
+    callback select-discovered-server(string);
+    callback pairing-submit-direct(string, string);
+    callback pairing-scan-qr();
+    callback pairing-submit-qr(string, string);
+    callback pairing-poll-capability(string);
+    callback pairing-retry();
+    callback pairing-reset();
+
+    callback test-connection();
+    callback locale-selected(string);
+    callback appearance-mode-selected(string);
+    callback reduced-motion-mode-selected(string);
+    callback theme-target-selected(string);
+    callback theme-hsv-changed(float, float, float);
+    callback theme-hex-submitted(string);
+    callback theme-rgb-submitted(string, string, string);
+    callback theme-save();
+    callback theme-cancel-preview();
+    callback theme-reset-default();
+    callback theme-select-palette(string);
+    callback theme-save-palette(string);
+    callback theme-delete-palette(string);
+    callback clear-cache();
+    callback quick-download-track(string);
+    callback download-track(string, string);
+    callback override-track-download-quality(string, string);
+    callback redownload-track(string, string);
+    callback retry-download(string);
+    callback cancel-download(string);
+    callback remove-download(string);
+    callback retry-all-failed-downloads();
+    callback cancel-all-queued-downloads();
+    callback request-download-album(string);
+    callback cancel-album-download(string);
+    callback request-download-playlist(string);
+    callback cancel-playlist-download(string);
+    callback confirm-batch-download(string, string, string);
+    callback download-quality-selected(string);
+    callback download-over-mobile-data-toggled(bool);
+    callback open-downloads-tab();
+    callback clear-downloads();
+    callback stream-auto-network-toggled(bool);
+    callback stream-quality-global-selected(string);
+    callback stream-quality-wifi-selected(string);
+    callback stream-quality-mobile-selected(string);
+    callback active-stream-quality-selected(string);
+    callback stream-cache-limit-selected(int);
+    callback clear-stream-cache();
+    callback clear-artwork-cache();
+    callback reconcile-storage();
+    callback toggle-download-select(string);
+    callback remove-selected-downloads();
+    callback request-disconnect();
+    callback select-music-folder();
+    callback rescan-music-folder();
+
+    // Responsive Shell Metrics (Unified Chrome Geometry & Safe Insets)
+    property <bool> is-landscape: root.width > root.height && root.width >= 600px;
+    property <bool> is-compact-h: root.height < 520px;
+    property <bool> keyboard-active: root.ime-bottom > (root.inset-bottom + 24px);
+    property <length> nav-rail-w: root.is-landscape ? (78px + root.inset-left) : 0px;
+    property <length> safe-left: root.is-landscape ? root.nav-rail-w : root.inset-left;
+    property <length> safe-right: root.inset-right;
+    property <length> top-bar-inner-h: (root.is-landscape || root.is-compact-h)
+        ? 44px
+        : max(48px, round(48 * clamp(HarmoniaTheme.font-scale, 0.9, 1.25)) * 1px);
+    property <length> header-h: root.inset-top + root.top-bar-inner-h;
+    property <length> nav-bar-inner-h: (root.is-landscape || root.is-compact-h)
+        ? 54px
+        : max(60px, round(60 * clamp(HarmoniaTheme.font-scale, 0.9, 1.22)) * 1px);
+    property <length> nav-bottom-h: (root.is-landscape || root.keyboard-active)
+        ? 0px
+        : (root.nav-bar-inner-h + root.inset-bottom);
+    property <bool> mini-visible: root.has-current-track && !root.keyboard-active;
+    property <length> mini-h: mini-player.height;
+    property <length> mini-gap: (root.is-landscape || root.is-compact-h) ? 6px : 8px;
+    property <length> mini-occupied-h: root.mini-visible
+        ? (root.mini-h + root.mini-gap + (root.is-landscape ? root.inset-bottom : 0px))
+        : 0px;
+    property <length> scroll-top-clearance: root.header-h + 8px;
+    property <length> scroll-bottom-clearance: root.keyboard-active
+        ? (root.ime-bottom + 16px)
+        : (root.nav-bottom-h + root.mini-occupied-h + 14px);
+    property <length> scroll-clearance: root.scroll-bottom-clearance;
+
+    // Tier 0 Near-Black Ambient Radial Lighting Behind Translucent Stage & Chrome
+    Rectangle {
+        x: -root.width * 0.15;
+        y: -root.height * 0.08;
+        width: root.width * 0.95;
+        height: min(root.width * 0.95, 460px);
+        background: @radial-gradient(circle, HarmoniaTheme.ambient-glow-primary 0%, #00000000 72%);
+    }
+
+    Rectangle {
+        x: root.width * 0.25;
+        y: root.height * 0.28;
+        width: root.width * 0.85;
+        height: min(root.width * 0.85, 420px);
+        background: @radial-gradient(circle, HarmoniaTheme.ambient-glow-secondary 0%, #00000000 74%);
+    }
+
+    // Full-Height Translucent Stage (scrolls behind frosted TopAppBar, FloatingMiniPlayer & Nav)
+    content-host := Rectangle {
+        x: root.safe-left;
+        y: 0px;
+        width: max(0px, root.width - root.safe-left - root.safe-right);
+        height: root.height;
+        background: transparent;
+        clip: true;
+
+        HomeView {
+            visible: root.active-tab == 0;
+            y: root.active-tab == 0 ? 0px : HarmoniaTheme.motion-slide-sm;
+            opacity: root.active-tab == 0 ? 1.0 : 0.0;
+            width: 100%; height: 100%;
+            animate opacity { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate y { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            is-lite: root.is-lite;
+            connected: root.connected;
+            offline-cached: root.offline-cached;
+            library-summary: root.library-summary;
+            current-track-id: root.current-track-id;
+            recent-tracks: root.recent-tracks;
+            added-tracks: root.added-tracks;
+            recent-albums: root.recent-albums;
+            artists: root.home-artists;
+            top-clearance: root.scroll-top-clearance;
+            bottom-clearance: root.scroll-bottom-clearance;
+            open-pairing => { root.open-pairing(); }
+            select-music-folder => { root.select-music-folder(); }
+            select-album(id) => { root.select-album(id); }
+            play-album(id) => { root.play-album(id, false); }
+            select-artist(id) => { root.select-artist(id); }
+            play-track(id) => { root.play-track(id); }
+            queue-track(id) => { root.queue-track(id); }
+            add-to-playlist(id) => { root.add-to-playlist(id); }
+            quick-download-track(id) => { root.quick-download-track(id); }
+            track-more(id) => { root.track-more(id); }
+        }
+
+        SearchView {
+            visible: root.active-tab == 1;
+            y: root.active-tab == 1 ? 0px : HarmoniaTheme.motion-slide-sm;
+            opacity: root.active-tab == 1 ? 1.0 : 0.0;
+            width: 100%; height: 100%;
+            animate opacity { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate y { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            is-lite: root.is-lite;
+            query <=> root.search-query;
+            is-loading: root.search-loading;
+            error-text: root.search-error;
+            result-subtitle: root.search-subtitle;
+            current-track-id: root.current-track-id;
+            best-kind: root.search-best-kind;
+            best-id: root.search-best-id;
+            best-title: root.search-best-title;
+            best-subtitle: root.search-best-subtitle;
+            best-artwork: root.search-best-artwork;
+            best-has-artwork: root.search-best-has-artwork;
+            songs: root.search-songs;
+            albums: root.search-albums;
+            artists: root.search-artists;
+            top-clearance: root.scroll-top-clearance;
+            bottom-clearance: root.scroll-bottom-clearance;
+            query-edited(q) => { root.search-edited(q); }
+            query-submitted(q) => { root.search-submitted(q); }
+            play-track(id) => { root.play-track(id); }
+            queue-track(id) => { root.queue-track(id); }
+            add-to-playlist(id) => { root.add-to-playlist(id); }
+            quick-download-track(id) => { root.quick-download-track(id); }
+            track-more(id) => { root.track-more(id); }
+            select-album(id) => { root.select-album(id); }
+            play-album(id) => { root.play-album(id, false); }
+            select-artist(id) => { root.select-artist(id); }
+            play-artist(id) => { root.play-artist(id); }
+        }
+
+        LibraryView {
+            visible: root.active-tab == 2;
+            y: root.active-tab == 2 ? 0px : HarmoniaTheme.motion-slide-sm;
+            opacity: root.active-tab == 2 ? 1.0 : 0.0;
+            width: 100%; height: 100%;
+            animate opacity { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate y { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            is-lite: root.is-lite;
+            sub-tab <=> root.library-sub-tab;
+            sort-mode <=> root.library-sort-mode;
+            current-track-id: root.current-track-id;
+            is-loading: root.library-loading;
+            connected: root.connected;
+            albums: root.library-albums;
+            artists: root.library-artists;
+            tracks: root.library-tracks;
+            playlists: root.playlists;
+            playlist-notice: root.playlist-notice;
+            active-downloads: root.downloads-active-list;
+            queued-downloads: root.downloads-queued-list;
+            failed-downloads: root.downloads-failed-list;
+            completed-downloads: root.downloads-completed-list;
+            downloads-waiting-for-wifi: root.downloads-waiting-for-wifi;
+            downloads-summary-text: root.downloads-screen-summary;
+            selected-album-id: root.selected-album-id;
+            selected-album: root.selected-album;
+            album-tracks: root.album-tracks;
+            album-download-active: root.album-download-active;
+            album-download-progress: root.album-download-progress;
+            album-download-summary: root.album-download-summary;
+            selected-artist-id: root.selected-artist-id;
+            selected-artist: root.selected-artist;
+            artist-albums: root.artist-albums;
+            artist-tracks: root.artist-tracks;
+            selected-playlist-id: root.selected-playlist-id;
+            selected-playlist: root.selected-playlist;
+            playlist-tracks: root.playlist-tracks;
+            playlist-download-active: root.playlist-download-active;
+            playlist-download-progress: root.playlist-download-progress;
+            playlist-download-summary: root.playlist-download-summary;
+            top-clearance: root.scroll-top-clearance;
+            bottom-clearance: root.scroll-bottom-clearance;
+            mini-clearance: root.scroll-bottom-clearance;
+            sort-changed(m) => { root.sort-changed(m); }
+            select-album(id) => { root.select-album(id); }
+            back-to-albums => { root.back-to-albums(); }
+            play-album(id, shuf) => { root.play-album(id, shuf); }
+            queue-album(id) => { root.queue-album(id); }
+            download-album(id) => { root.request-download-album(id); }
+            cancel-album-download(id) => { root.cancel-album-download(id); }
+            select-artist(id) => { root.select-artist(id); }
+            back-to-artists => { root.back-to-artists(); }
+            play-artist(id) => { root.play-artist(id); }
+            play-track(id) => { root.play-track(id); }
+            queue-track(id) => { root.queue-track(id); }
+            add-to-playlist(id) => { root.add-to-playlist(id); }
+            quick-download-track(id) => { root.quick-download-track(id); }
+            track-more(id) => { root.track-more(id); }
+            open-create-playlist => { root.open-create-playlist(); }
+            select-playlist(id) => { root.select-playlist(id); }
+            back-to-playlists => { root.back-to-playlists(); }
+            play-playlist(id) => { root.play-playlist(id); }
+            queue-playlist(id) => { root.queue-playlist(id); }
+            download-playlist(id) => { root.request-download-playlist(id); }
+            cancel-playlist-download(id) => { root.cancel-playlist-download(id); }
+            open-rename-playlist(id) => { root.open-rename-playlist(id); }
+            open-playlist-cover(id) => { root.open-playlist-cover-cropper(id); }
+            open-delete-playlist(id) => { root.request-delete-playlist(id); }
+            move-playlist-track(eid, delta) => { root.move-playlist-track(eid, delta); }
+            remove-playlist-track(eid) => { root.remove-playlist-track(eid); }
+            cancel-download(id) => { root.cancel-download(id); }
+            retry-download(id) => { root.retry-download(id); }
+            remove-download(id) => { root.remove-download(id); }
+            retry-all-failed-downloads => { root.retry-all-failed-downloads(); }
+            cancel-all-queued-downloads => { root.cancel-all-queued-downloads(); }
+        }
+
+        if !root.is-lite: DevicesView {
+            visible: root.active-tab == 3;
+            y: root.active-tab == 3 ? 0px : HarmoniaTheme.motion-slide-sm;
+            opacity: root.active-tab == 3 ? 1.0 : 0.0;
+            width: 100%; height: 100%;
+            animate opacity { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate y { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            connected: root.connected;
+            devices-subtitle: root.devices-subtitle;
+            devices: root.devices;
+            devices-revoked-count: root.devices-revoked-count;
+            devices-error: root.devices-error;
+            devices-busy: root.devices-busy;
+            top-clearance: root.scroll-top-clearance;
+            bottom-clearance: root.scroll-bottom-clearance;
+            open-pairing => { root.open-pairing(); }
+            refresh-devices => { root.refresh-devices(); }
+            request-delete-revoked-device(id) => { root.request-delete-revoked-device(id); }
+            request-delete-all-revoked => { root.request-delete-all-revoked(); }
+        }
+
+        SettingsView {
+            visible: root.active-tab == 4;
+            y: root.active-tab == 4 ? 0px : HarmoniaTheme.motion-slide-sm;
+            opacity: root.active-tab == 4 ? 1.0 : 0.0;
+            width: 100%; height: 100%;
+            animate opacity { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate y { duration: HarmoniaTheme.dur-screen; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            is-lite: root.is-lite;
+            lite-folder-label: root.lite-folder-label;
+            lite-scan-status: root.lite-scan-status;
+            lite-scanning: root.lite-scanning;
+            server-url <=> root.server-url;
+            server-identity: root.settings-server-identity;
+            status-text: root.settings-status-text;
+            connected: root.connected;
+            has-error: root.has-auth-error;
+            has-token: root.settings-has-token;
+            discovered-servers: root.discovered-servers;
+            discovering-servers: root.discovering-servers;
+            discovery-status: root.discovery-status;
+            current-locale: root.current-locale;
+            available-languages: root.available-languages;
+            appearance-mode: root.appearance-mode;
+            reduced-motion-mode: root.reduced-motion-mode;
+            theme-target: root.theme-target;
+            theme-hex-input <=> root.theme-hex-input;
+            theme-rgb-r <=> root.theme-rgb-r;
+            theme-rgb-g <=> root.theme-rgb-g;
+            theme-rgb-b <=> root.theme-rgb-b;
+            theme-palette-name <=> root.theme-palette-name;
+            theme-picker-h: root.theme-picker-h;
+            theme-picker-s: root.theme-picker-s;
+            theme-picker-v: root.theme-picker-v;
+            theme-picker-hue-color: root.theme-picker-hue-color;
+            theme-preview-swatch: root.theme-preview-swatch;
+            theme-dirty: root.theme-dirty;
+            theme-error: root.theme-error;
+            theme-palettes: root.theme-palettes;
+            cache-summary: root.cache-summary;
+            download-quality: root.download-quality;
+            download-quality-options: root.download-quality-options;
+            download-over-mobile-data: root.download-over-mobile-data;
+            downloads-summary: root.downloads-summary;
+            stream-auto-network: root.stream-auto-network;
+            stream-quality-global: root.stream-quality-global;
+            stream-quality-wifi: root.stream-quality-wifi;
+            stream-quality-mobile: root.stream-quality-mobile;
+            stream-active-summary: root.stream-active-summary;
+            stream-quality-error: root.stream-quality-error;
+            stream-quality-options: root.stream-quality-options;
+            storage-total-summary: root.storage-total-summary;
+            storage-downloads-summary: root.storage-downloads-summary;
+            storage-stream-cache-summary: root.storage-stream-cache-summary;
+            storage-artwork-cache-summary: root.storage-artwork-cache-summary;
+            storage-status-note: root.storage-status-note;
+            storage-busy: root.storage-busy;
+            stream-cache-limit-mb: root.stream-cache-limit-mb;
+            stream-cache-limit-options: root.stream-cache-limit-options;
+            downloaded-tracks: root.downloaded-tracks;
+            downloaded-selected-count: root.downloaded-selected-count;
+            top-clearance: root.scroll-top-clearance;
+            bottom-clearance: root.scroll-bottom-clearance;
+            test-connection => { root.test-connection(); }
+            discover-servers => { root.discover-servers(); }
+            select-discovered-server(u) => { root.select-discovered-server(u); }
+            locale-selected(code) => { root.locale-selected(code); }
+            appearance-mode-selected(m) => { root.appearance-mode-selected(m); }
+            reduced-motion-mode-selected(m) => { root.reduced-motion-mode-selected(m); }
+            theme-target-selected(t) => { root.theme-target-selected(t); }
+            theme-hsv-changed(h, s, v) => { root.theme-hsv-changed(h, s, v); }
+            theme-hex-submitted(hex) => { root.theme-hex-submitted(hex); }
+            theme-rgb-submitted(r, g, b) => { root.theme-rgb-submitted(r, g, b); }
+            theme-save => { root.theme-save(); }
+            theme-cancel-preview => { root.theme-cancel-preview(); }
+            theme-reset-default => { root.theme-reset-default(); }
+            theme-select-palette(id) => { root.theme-select-palette(id); }
+            theme-save-palette(name) => { root.theme-save-palette(name); }
+            theme-delete-palette(id) => { root.theme-delete-palette(id); }
+            clear-cache => { root.clear-cache(); }
+            download-quality-selected(q) => { root.download-quality-selected(q); }
+            download-over-mobile-data-toggled(en) => { root.download-over-mobile-data-toggled(en); }
+            open-downloads => { root.open-downloads-tab(); }
+            clear-downloads => { root.clear-downloads(); }
+            stream-auto-network-toggled(enabled) => { root.stream-auto-network-toggled(enabled); }
+            stream-quality-global-selected(q) => { root.stream-quality-global-selected(q); }
+            stream-quality-wifi-selected(q) => { root.stream-quality-wifi-selected(q); }
+            stream-quality-mobile-selected(q) => { root.stream-quality-mobile-selected(q); }
+            stream-cache-limit-selected(mb) => { root.stream-cache-limit-selected(mb); }
+            clear-stream-cache => { root.clear-stream-cache(); }
+            clear-artwork-cache => { root.clear-artwork-cache(); }
+            reconcile-storage => { root.reconcile-storage(); }
+            toggle-download-select(id) => { root.toggle-download-select(id); }
+            remove-download(id) => { root.remove-download(id); }
+            remove-selected-downloads => { root.remove-selected-downloads(); }
+            disconnect => { root.request-disconnect(); }
+            open-pairing => { root.open-pairing(); }
+            select-music-folder => { root.select-music-folder(); }
+            rescan-music-folder => { root.rescan-music-folder(); }
+        }
+    }
+
+    // Floating Liquid Glass Top Header Bar
+    top-bar := Rectangle {
+        x: root.safe-left;
+        y: 0px;
+        width: max(0px, root.width - root.safe-left - root.safe-right);
+        height: root.header-h;
+        background: HarmoniaTheme.glass-header-bg;
+        backdrop-blur: HarmoniaTheme.blur-floating;
+        inner-shadow-offset-y: 1px;
+        inner-shadow-blur: 10px;
+        inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+
+        // Subtle bottom catchlight hairline (brightens Soft-Blue when syncing)
+        Rectangle {
+            x: 0px;
+            y: parent.height - (root.library-loading ? 2px : 1px);
+            width: 100%;
+            height: root.library-loading ? 2px : 1px;
+            background: root.library-loading
+                ? HarmoniaTheme.accent-active
+                : @linear-gradient(90deg, #00000000 0%, HarmoniaTheme.border-standard 24%, HarmoniaTheme.border-standard 76%, #00000000 100%);
+            animate background { duration: HarmoniaTheme.dur-fast; easing: ease-in-out; }
+        }
+
+        HorizontalLayout {
+            x: 0px;
+            y: root.inset-top;
+            width: parent.width;
+            height: max(0px, parent.height - root.inset-top);
+            padding-left: 16px;
+            padding-right: 14px;
+            spacing: 10px;
+            alignment: stretch;
+
+            IconHarmonia {
+                y: (parent.height - 28px) / 2;
+                width: 28px; height: 28px;
+                border-radius: 7px;
+            }
+
+            Text {
+                min-width: 78px;
+                text: HarmoniaStrings.app_title;
+                font-size: 16.5px;
+                font-weight: 700;
+                color: HarmoniaTheme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            // Live connection indicator capsule (bounded so it never crowds brand title on 360dp)
+            if !root.is-lite && root.connection-badge != "": Rectangle {
+                property <length> badge-cap: max(112px, parent.width - 148px);
+                y: (parent.height - 28px) / 2;
+                height: 28px;
+                width: min(self.badge-cap, conn-row.preferred-width + 18px);
+                border-radius: 14px;
+                background: root.has-auth-error
+                    ? HarmoniaTheme.status-error-bg
+                    : (root.connected ? HarmoniaTheme.accent-subtle-bg : HarmoniaTheme.glass-chip-bg);
+                clip: true;
+
+                MobileGlassRim {
+                    width: 100%; height: 100%;
+                    tier: "card";
+                    radius: 14px;
+                    accent: root.connected && !root.has-auth-error;
+                    show-sheen: false;
+                }
+
+                conn-touch := TouchArea {
+                    clicked => {
+                        root.active-tab = 4;
+                        root.tab-selected(4);
+                    }
+                }
+
+                conn-row := HorizontalLayout {
+                    padding-left: 9px; padding-right: 9px;
+                    spacing: 6px;
+                    Rectangle {
+                        y: (parent.height - 7px) / 2;
+                        width: 7px; height: 7px; border-radius: 3.5px;
+                        background: root.has-auth-error
+                            ? HarmoniaTheme.status-error
+                            : (root.connected ? HarmoniaTheme.accent-active : HarmoniaTheme.status-warning);
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: root.connection-badge;
+                        font-size: 11px * clamp(HarmoniaTheme.font-scale, 0.9, 1.2);
+                        font-weight: 600;
+                        color: root.has-auth-error
+                            ? HarmoniaTheme.status-error
+                            : (root.connected ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary);
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating Liquid Glass Mini-Player anchored cleanly above BottomNav (or bottom in landscape)
+    mini-player := FloatingMiniPlayer {
+        visible: root.mini-visible;
+        x: root.safe-left + 10px;
+        y: root.height - root.nav-bottom-h - self.height - (root.is-landscape ? (8px + root.inset-bottom) : 8px);
+        width: max(0px, root.width - root.safe-left - root.safe-right - 20px);
+        track-title: root.current-track-title;
+        track-artist: root.current-track-artist;
+        artwork: root.current-artwork;
+        has-artwork: root.has-current-artwork;
+        has-track: root.has-current-track;
+        playing: root.is-playing;
+        progress: root.playback-progress;
+        queue-count: root.queue-items.length;
+        open-player => { root.player-open = true; }
+        toggle-play-pause => { root.toggle-play-pause(); }
+        next-clicked => { root.next-track(); }
+        open-queue => { root.queue-open = true; }
+    }
+
+    // Responsive Navigation Bar (Bottom Bar in Portrait, Side Rail in Landscape; hides when IME keyboard opens)
+    MobileNavigationBar {
+        visible: !root.keyboard-active;
+        is-lite: root.is-lite;
+        x: 0px;
+        y: root.is-landscape ? 0px : (root.height - root.nav-bottom-h);
+        width: root.is-landscape ? root.nav-rail-w : root.width;
+        height: root.is-landscape ? root.height : root.nav-bottom-h;
+        vertical-rail: root.is-landscape;
+        compact: root.is-compact-h;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        active-tab: root.active-tab;
+        select-tab(idx) => {
+            root.active-tab = idx;
+            root.tab-selected(idx);
+        }
+    }
+
+    // Z-Layer 1: Full-screen Expanded Player
+    PlayerSheet {
+        width: 100%; height: 100%;
+        is-lite: root.is-lite;
+        open: root.player-open;
+        track-title: root.current-track-title;
+        track-album-id: root.current-track-album-id;
+        track-artist: root.current-track-artist;
+        artist-credits: root.current-track-artists;
+        track-album: root.current-track-album;
+        format-label: root.current-track-format;
+        active-stream-badge: root.stream-active-badge;
+        stream-quality-note: root.stream-quality-note;
+        selected-stream-quality: root.effective-stream-quality;
+        stream-quality-options: root.stream-quality-options;
+        artwork: root.current-artwork;
+        has-artwork: root.has-current-artwork;
+        playing: root.is-playing;
+        shuffle-enabled: root.shuffle-enabled;
+        repeat-mode: root.repeat-mode;
+        progress: root.playback-progress;
+        duration-ms: root.playback-duration-ms;
+        elapsed-text: root.elapsed-text;
+        duration-text: root.duration-text;
+        queue-count: root.queue-items.length;
+        stream-error: root.stream-error;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        close => { root.player-open = false; }
+        toggle-play-pause => { root.toggle-play-pause(); }
+        prev-clicked => { root.prev-track(); }
+        next-clicked => { root.next-track(); }
+        toggle-shuffle => { root.toggle-shuffle(); }
+        cycle-repeat => { root.cycle-repeat(); }
+        seek-ratio(r) => { root.seek-ratio(r); }
+        open-queue => { root.queue-open = true; }
+        stream-quality-selected(q) => { root.active-stream-quality-selected(q); }
+        select-album(id) => {
+            root.player-open = false;
+            root.select-album(id);
+        }
+        select-artist(id) => {
+            root.player-open = false;
+            root.select-artist(id);
+        }
+    }
+
+    // Z-Layer 2: Play Queue Bottom Sheet
+    QueueSheet {
+        width: 100%; height: 100%;
+        open: root.queue-open;
+        queue: root.queue-items;
+        current-track-title: root.current-track-title;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        close => { root.queue-open = false; }
+        select-index(idx) => { root.select-queue-index(idx); }
+        move-item(from, to) => { root.move-queue-item(from, to); }
+        remove-item(idx) => { root.remove-queue-item(idx); }
+        request-clear => {
+            root.confirm-kind = "clear_queue";
+            root.confirm-title = HarmoniaStrings.queue_clear_confirm_title;
+            root.confirm-body = HarmoniaStrings.queue_clear_confirm_body;
+            root.confirm-label = HarmoniaStrings.confirm;
+            root.confirm-open = true;
+        }
+    }
+
+    // Z-Layer 3: Pairing v3 Sheet (Discovery / Direct Address / Optional QR)
+    if !root.is-lite: PairingSheet {
+        width: 100%; height: 100%;
+        open: root.pairing-open;
+        device-name <=> root.pairing-device-name;
+        server-url <=> root.server-url;
+        qr-json <=> root.pairing-qr-json;
+        capability-hex <=> root.pairing-capability-hex;
+        status-text: root.pairing-status-text;
+        request-id: root.pairing-request-id;
+        error-text: root.pairing-error-text;
+        has-pending-request: root.pairing-has-pending;
+        needs-manual-capability: root.pairing-needs-manual-capability;
+        is-busy: root.pairing-busy;
+        discovered-servers: root.discovered-servers;
+        discovering-servers: root.discovering-servers;
+        discovery-status: root.discovery-status;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        ime-bottom: root.ime-bottom;
+        close => { root.pairing-open = false; }
+        discover-servers => { root.discover-servers(); }
+        select-discovered-server(u) => { root.select-discovered-server(u); }
+        submit-direct(url, name) => { root.pairing-submit-direct(url, name); }
+        scan-qr => { root.pairing-scan-qr(); }
+        submit-qr(qr, name) => { root.pairing-submit-qr(qr, name); }
+        poll-with-capability(cap) => { root.pairing-poll-capability(cap); }
+        retry-pairing => { root.pairing-retry(); }
+        reset-pairing => { root.pairing-reset(); }
+    }
+
+    // Z-Layer 4: Track Overflow Action Sheet
+    TrackActionSheet {
+        width: 100%; height: 100%;
+        open: root.action-sheet-open;
+        is-lite: root.is-lite;
+        track-title: root.action-track-title;
+        track-artist: root.action-track-artist;
+        artist-credits: root.action-track-artists;
+        has-album: root.action-track-album-id != "";
+        has-artist: root.action-track-artist-id != "";
+        download-state: root.action-track-download-state;
+        download-progress: root.action-track-download-progress;
+        download-quality-label: root.action-track-download-quality-label;
+        download-error: root.action-track-download-error;
+        download-quality-options: root.download-quality-options;
+        selected-override-quality <=> root.action-track-override-quality;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        ime-bottom: root.ime-bottom;
+        close => { root.action-sheet-open = false; }
+        play-now => { root.play-track(root.action-track-id); }
+        add-to-queue => { root.queue-track(root.action-track-id); }
+        add-to-playlist => { root.add-to-playlist(root.action-track-id); }
+        download-track(q) => { root.download-track(root.action-track-id, q); }
+        override-quality-selected(q) => { root.override-track-download-quality(root.action-track-id, q); }
+        redownload-track(q) => { root.redownload-track(root.action-track-id, q); }
+        cancel-download => { root.cancel-download(root.action-track-id); }
+        remove-download => { root.remove-download(root.action-track-id); }
+        open-album => { root.select-album(root.action-track-album-id); }
+        open-artist => { root.select-artist(root.action-track-artist-id); }
+        open-artist-by-id(id) => { root.select-artist(id); }
+    }
+
+    // Z-Layer 4.2: Batch Album / Playlist Download Quality Picker (Android Full only)
+    if !root.is-lite: BatchDownloadSheet {
+        width: 100%; height: 100%;
+        open: root.batch-download-open;
+        target-title: root.batch-download-title;
+        target-subtitle: root.batch-download-subtitle;
+        selected-quality <=> root.batch-download-quality;
+        quality-options: root.download-quality-options;
+        wifi-only-warning: root.batch-download-wifi-warning;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        ime-bottom: root.ime-bottom;
+        close => { root.batch-download-open = false; }
+        confirm-download(q) => {
+            root.confirm-batch-download(root.batch-download-kind, root.batch-download-target-id, q);
+        }
+    }
+
+    // Z-Layer 4.5: Playlist Modals (Add Track Sheet, Create/Rename Sheet, Cover Cropper Sheet)
+    AddToPlaylistSheet {
+        width: 100%; height: 100%;
+        open: root.add-playlist-open;
+        track-title: root.add-playlist-track-title;
+        track-artist: root.add-playlist-track-artist;
+        playlists: root.playlists;
+        quick-name <=> root.add-playlist-quick-name;
+        feedback-text: root.add-playlist-feedback;
+        feedback-is-error: root.add-playlist-feedback-error;
+        busy: root.add-playlist-busy;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        ime-bottom: root.ime-bottom;
+        close => { root.add-playlist-open = false; }
+        select-playlist(pid) => { root.add-track-to-selected-playlist(pid); }
+        create-and-add(name) => { root.create-playlist-and-add(name); }
+    }
+
+    PlaylistEditSheet {
+        width: 100%; height: 100%;
+        open: root.playlist-edit-open;
+        is-rename: root.playlist-edit-is-rename;
+        name-input <=> root.playlist-edit-name;
+        desc-input <=> root.playlist-edit-desc;
+        error-text: root.playlist-edit-error;
+        busy: root.playlist-edit-busy;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        ime-bottom: root.ime-bottom;
+        close => { root.playlist-edit-open = false; }
+        submitted => { root.submit-playlist-edit(); }
+    }
+
+    PlaylistCropSheet {
+        width: 100%; height: 100%;
+        open: root.playlist-crop-open;
+        playlist-name: root.playlist-crop-playlist-name;
+        source-image: root.playlist-crop-source-image;
+        preview-image: root.playlist-crop-preview-image;
+        has-image: root.playlist-crop-has-image;
+        crop-x: root.playlist-crop-x;
+        crop-y: root.playlist-crop-y;
+        crop-scale: root.playlist-crop-scale;
+        error-text: root.playlist-crop-error;
+        busy: root.playlist-crop-busy;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        close => { root.playlist-crop-open = false; }
+        pick-image => { root.pick-playlist-cover-image(); }
+        crop-changed(cx, cy, cs) => { root.playlist-crop-changed(cx, cy, cs); }
+        upload => { root.upload-playlist-cover(); }
+    }
+
+    // Z-Layer 5: Destructive Action Confirmation Dialog
+    MobileConfirmDialog {
+        width: 100%; height: 100%;
+        open: root.confirm-open;
+        title: root.confirm-title;
+        body: root.confirm-body;
+        confirm-label: root.confirm-label;
+        destructive: true;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        ime-bottom: root.ime-bottom;
+        cancelled => { root.confirm-open = false; }
+        confirmed => {
+            root.confirm-open = false;
+            root.confirm-accepted(root.confirm-kind);
+        }
+    }
+}

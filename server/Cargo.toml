@@ -1,0 +1,40 @@
+﻿[package]
+name = "harmonia"
+version = "0.1.0"
+edition = "2021"
+description = "Self-hosted music streaming and library management server"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws", "multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "sync", "time", "process", "signal"] }
+sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio", "migrate", "uuid"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+notify = "9"
+lofty = "0.25"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.11"
+chrono = { version = "0.4", features = ["default"] }
+tower = "0.5"
+futures = "0.3"
+toml = "0.8"
+hex = "0.4.3"
+x25519-dalek = { version = "3.0.0", features = ["serde", "getrandom"] }
+chacha20poly1305 = "0.11.0"
+hkdf = "0.13.0"
+rand = "0.10.4"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+reqwest = { version = "0.12", features = ["json"] }
+x25519-dalek = { version = "3.0.0", features = ["serde", "getrandom", "reusable_secrets"] }
+
+
+
+
+
+
+
+

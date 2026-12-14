@@ -1,0 +1,128 @@
+// Harmonia Android — Near-Black Graphite × Soft Blue × Light Theme & Liquid Glass Material System
+
+export global HarmoniaTheme {
+    // ---- System font scaling & theme metadata (reactive) ----
+    in-out property <float> font-scale: 1.0;
+    in-out property <bool> is-light: false;
+    in-out property <string> material-mode: "glass"; // "glass" | "crisp" | "soft"
+
+    // ---- Tier 0 & Tier 1: Canvas & Ambient Lighting ----
+    in-out property <color> bg-main: #07090C;
+    in-out property <color> bg-secondary: #0B0F14;
+    in-out property <color> ambient-glow-primary: #78BFE818;
+    in-out property <color> ambient-glow-secondary: #28456614;
+    in-out property <color> bg-nav: #0B0F14;
+    in-out property <color> bg-surface: #0D1217;
+    in-out property <color> bg-stage: #0D1217B8;
+
+    // ---- Tier 2: Tonal Elevation Surfaces ----
+    in-out property <color> surface-card: #141B23;
+    in-out property <color> surface-secondary: #10161D;
+    in-out property <color> surface-elevated: #1B242E;
+    in-out property <color> surface-hover: #222D39;
+    in-out property <color> player-background: #0B0F14;
+    in-out property <color> player-controls: #F2F6F8;
+    in-out property <color> selection-background: #1E3242;
+
+    // ---- Tier 3 & Tier 4: Translucent Composite Liquid Glass Materials ----
+    in-out property <color> glass-nav-bg: #0B0F14AD;
+    in-out property <color> glass-miniplayer-bg: #0D141BB8;
+    in-out property <color> glass-header-bg: #0B0F14B2;
+    in-out property <color> glass-sheet-bg: #0F161EE0;
+    in-out property <color> glass-dialog-bg: #111922E6;
+    in-out property <color> glass-scrim: #04060988;
+    in-out property <color> glass-input-bg: #0A0E13C8;
+    in-out property <color> glass-input-focus-bg: #10171FE0;
+    in-out property <color> glass-card-bg: #131A22A4;
+    in-out property <color> glass-card-hover-bg: #1B242EC4;
+    in-out property <color> glass-elevated: #19222DC6;
+    in-out property <color> glass-chip-bg: #161E27AD;
+    in-out property <color> glass-chip-active-bg: #78BFE824;
+
+    // ---- Minimal Hairline Borders & Directional Edge Catchlight Stops ----
+    in-out property <color> border-subtle: #FFFFFF0C;
+    in-out property <color> border-standard: #FFFFFF14;
+    in-out property <color> border-elevated: #FFFFFF1E;
+    in-out property <color> border-highlight: #FFFFFF2A;
+    in-out property <color> divider: #FFFFFF14;
+
+    in-out property <color> glass-rim-top: #FFFFFF2E;
+    in-out property <color> glass-rim-modal: #FFFFFF3C;
+    in-out property <color> glass-rim-accent: #78BFE844;
+    in-out property <color> glass-rim-tail: #FFFFFF09;
+    in-out property <color> glass-sheen-card: #FFFFFF0B;
+    in-out property <color> glass-sheen-floating: #FFFFFF14;
+
+    // ---- Skia Inner Shadows (Catchlight / Recessed Depth) & Drop Shadows ----
+    in-out property <color> inner-shadow-card: #FFFFFF16;
+    in-out property <color> inner-shadow-floating: #FFFFFF24;
+    in-out property <color> inner-shadow-modal: #FFFFFF2E;
+    in-out property <color> inner-shadow-recessed: #00000048;
+
+    in-out property <color> shadow-floating: #00000074;
+    in-out property <color> shadow-modal: #0000008E;
+    in-out property <color> shadow-card: #0000004A;
+
+    // ---- Soft-Blue Controlled Accent System (Zero Green) ----
+    in-out property <color> accent-primary: #78BFE8;
+    in-out property <color> accent-active: #9AD5F5;
+    in-out property <color> accent-bright: #B9E5FA;
+    in-out property <color> accent-pressed: #4B8FB8;
+    in-out property <color> accent-deep: #4B8FB8;
+    in-out property <color> accent-subtle-bg: #78BFE818;
+    in-out property <color> accent-hover-bg: #78BFE826;
+    in-out property <color> accent-border: #78BFE852;
+    in-out property <color> accent-border-strong: #9AD5F5;
+    in-out property <color> text-on-accent: #071018;
+
+    // ---- Text & Icon Hierarchy ----
+    in-out property <color> text-primary: #F2F6F8;
+    in-out property <color> text-secondary: #B0BAC5;
+    in-out property <color> text-muted: #8F9AA6;
+    in-out property <color> text-disabled: #5B6672;
+    in-out property <color> icon-primary: #F2F6F8;
+    in-out property <color> icon-secondary: #B0BAC5;
+
+    // ---- Semantic Status (Zero Green, Zero Purple) ----
+    in-out property <color> status-success: #78BFE8;
+    in-out property <color> status-success-bg: #78BFE818;
+    in-out property <color> status-warning: #D6A456;
+    in-out property <color> status-warning-bg: #D6A45618;
+    in-out property <color> status-error: #E07A7A;
+    in-out property <color> status-error-bg: #E07A7A18;
+    in-out property <color> status-error-border: #E07A7A42;
+
+    // ---- Mobile Shape & Spacing Scale ----
+    out property <length> radius-sm: 10px;
+    out property <length> radius-md: 14px;
+    out property <length> radius-lg: 18px;
+    out property <length> radius-sheet: 24px;
+
+    out property <length> space-xs: 4px;
+    out property <length> space-sm: 8px;
+    out property <length> space-md: 12px;
+    out property <length> space-lg: 16px;
+    out property <length> space-xl: 24px;
+
+    // ---- Centralized Motion & Reduced-Motion System ----
+    in-out property <bool> reduced-motion: false;
+    in-out property <duration> dur-fast: 140ms;
+    in-out property <duration> dur-sheet: 220ms;
+    in-out property <duration> dur-press: 120ms;
+    in-out property <duration> dur-state: 160ms;
+    in-out property <duration> dur-popover: 190ms;
+    in-out property <duration> dur-dialog: 210ms;
+    in-out property <duration> dur-screen: 240ms;
+    in-out property <duration> dur-player-expand: 280ms;
+    in-out property <duration> dur-artwork: 290ms;
+    in-out property <length> motion-slide-sm: 8px;
+    in-out property <length> motion-slide-md: 16px;
+    in-out property <length> motion-sheet-offset: 28px;
+    in-out property <bool> motion-enable-scale: true;
+
+    // ---- Controlled GPU Blur (Applied strictly to floating bars/overlays/modals; light glass uses lightweight blur) ----
+    in-out property <bool> blur-enabled: true;
+    out property <length> blur-glass: root.blur-enabled ? (root.is-light ? 12px : 18px) : 0px;
+    out property <length> blur-floating: root.blur-enabled ? (root.is-light ? 14px : 20px) : 0px;
+    out property <length> blur-modal: root.blur-enabled ? (root.is-light ? 18px : 24px) : 0px;
+}

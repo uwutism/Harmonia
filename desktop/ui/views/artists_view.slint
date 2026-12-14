@@ -1,0 +1,373 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { AlbumItem, ArtistItem, TrackItem } from "../types.slint";
+import { GlassAlbumCard, GlassArtistCard } from "../components/glass_card.slint";
+import { GlassPanel } from "../components/glass_panel.slint";
+import { GlassButton } from "../components/glass_button.slint";
+import { TrackRow } from "../components/track_row.slint";
+import { IconPlay, IconPlus, IconArtists, IconChevronLeft } from "../components/icons.slint";
+
+export component ArtistsView inherits Rectangle {
+    in property <[ArtistItem]> artists: [];
+    in property <string> selected-artist-id: "";
+    in property <ArtistItem> selected-artist;
+    in property <[AlbumItem]> artist-albums: [];
+    in property <[TrackItem]> artist-tracks: [];
+    in property <string> current-track-id: "";
+    in-out property <string> selected-track-id: "";
+    in property <bool> connected: false;
+    in property <bool> is-lite: false;
+    in property <string> subtitle: "";
+
+    callback select-artist(string);
+    callback back-to-artists();
+    callback play-artist(string);
+    callback queue-artist(string);
+    callback select-album(string);
+    callback play-album(string);
+    callback play-track(string);
+    callback add-to-playlist(string);
+    callback album-context(string, length, length);
+    callback track-context(string, length, length);
+    callback connect-clicked();
+    callback select-folder-clicked();
+
+    background: transparent;
+
+    // ---- Artists Grid View (kept mounted to preserve scroll position) ----
+    sv-grid := ScrollView {
+        x: root.selected-artist-id == "" ? 0px : -HarmoniaTheme.motion-slide-md;
+        width: 100%;
+        height: 100%;
+        visible: self.opacity > 0.01;
+        opacity: root.selected-artist-id == "" ? 1.0 : 0.0;
+        animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+        animate x { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+        VerticalLayout {
+            width: sv-grid.visible-width;
+            padding-left: HarmoniaTheme.space-xl;
+            padding-right: HarmoniaTheme.space-xl;
+            padding-top: HarmoniaTheme.stage-top-inset;
+            padding-bottom: HarmoniaTheme.player-clearance;
+            spacing: HarmoniaTheme.space-lg;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: HarmoniaStrings.artists_title;
+                    font-size: HarmoniaTheme.font-page-title;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+                Text {
+                    text: root.subtitle;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.artists.length == 0: GlassPanel {
+                level: "card";
+                height: max(180px, empty-artists.preferred-height);
+                empty-artists := VerticalLayout {
+                    alignment: center;
+                    spacing: HarmoniaTheme.space-md;
+                    padding: HarmoniaTheme.space-xl;
+
+                    Text {
+                        text: root.is-lite
+                            ? HarmoniaStrings.lite_empty_library_title
+                            : (root.connected ? HarmoniaStrings.artists_empty_connected_title : HarmoniaStrings.artists_empty_disconnected_title);
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.is-lite: Text {
+                        text: HarmoniaStrings.lite_empty_library_body;
+                        font-size: HarmoniaTheme.font-body;
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.is-lite || !root.connected: HorizontalLayout {
+                        alignment: center;
+                        GlassButton {
+                            text: root.is-lite ? HarmoniaStrings.lite_select_folder_cta : HarmoniaStrings.connect_to_server_cta;
+                            variant: "primary";
+                            clicked => {
+                                if root.is-lite {
+                                    root.select-folder-clicked();
+                                } else {
+                                    root.connect-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.artists.length > 0: artist-grid := Rectangle {
+                property <length> gap: 14px;
+                property <int> cols: max(2, floor((self.width + self.gap) / 260px));
+                property <length> card-w: max(180px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                property <length> card-h: 80px;
+                property <int> rows: ceil(root.artists.length / self.cols);
+
+                height: self.rows * (self.card-h + self.gap);
+
+                for artist[idx] in root.artists: GlassArtistCard {
+                    x: mod(idx, artist-grid.cols) * (artist-grid.card-w + artist-grid.gap);
+                    y: floor(idx / artist-grid.cols) * (artist-grid.card-h + artist-grid.gap);
+                    width: artist-grid.card-w;
+                    height: artist-grid.card-h;
+                    artist: artist;
+                    selected: artist.id == root.selected-artist-id;
+                    clicked => { root.select-artist(artist.id); }
+                }
+            }
+        }
+    }
+
+    // ---- Artist Detail Page (Discography + Tracks) ----
+    sv-detail := ScrollView {
+        x: root.selected-artist-id != "" ? 0px : HarmoniaTheme.motion-slide-md;
+        width: 100%;
+        height: 100%;
+        visible: self.opacity > 0.01;
+        opacity: root.selected-artist-id != "" ? 1.0 : 0.0;
+        animate opacity { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+        animate x { duration: HarmoniaTheme.dur-screen; easing: ease-out; }
+
+        VerticalLayout {
+            width: sv-detail.visible-width;
+            spacing: 0px;
+            alignment: start;
+
+            // Translucent Atmospheric Artist Hero Strip
+            Rectangle {
+                height: hero-col.preferred-height;
+                background: @linear-gradient(180deg, HarmoniaTheme.glass-card-bg 0%, transparent 100%);
+
+                Rectangle {
+                    x: 0px;
+                    y: parent.height - 1px;
+                    width: 100%;
+                    height: 1px;
+                    background: @linear-gradient(90deg, transparent 0%, HarmoniaTheme.border-subtle 20%, HarmoniaTheme.border-subtle 80%, transparent 100%);
+                }
+
+                hero-col := VerticalLayout {
+                    padding-left: HarmoniaTheme.space-xl;
+                    padding-right: HarmoniaTheme.space-xl;
+                    padding-top: HarmoniaTheme.stage-top-inset;
+                    padding-bottom: HarmoniaTheme.space-xl;
+                    spacing: HarmoniaTheme.space-md;
+
+                    HorizontalLayout {
+                        alignment: start;
+                        back-artists-btn := GlassButton {
+                            text: HarmoniaStrings.artists_all_back;
+                            variant: "ghost";
+                            compact: true;
+                            clicked => { root.back-to-artists(); }
+                            Rectangle {
+                                width: 14px;
+                                IconChevronLeft {
+                                    x: 0px;
+                                    y: (parent.height - 14px) / 2;
+                                    width: 14px;
+                                    height: 14px;
+                                    icon-color: back-artists-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-secondary;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: HarmoniaTheme.space-xl;
+                        alignment: start;
+
+                        // Circular Artist Portrait
+                        Rectangle {
+                            width: 132px;
+                            height: 132px;
+                            border-radius: 66px;
+                            background: HarmoniaTheme.glass-card-bg;
+                            clip: true;
+                            drop-shadow-blur: 20px;
+                            drop-shadow-offset-y: 6px;
+                            drop-shadow-color: HarmoniaTheme.shadow-card;
+
+                            if root.selected-artist.has_artwork: Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.selected-artist.artwork;
+                                image-fit: cover;
+                            }
+                            if !root.selected-artist.has_artwork: IconArtists {
+                                x: (parent.width - 42px) / 2;
+                                y: (parent.height - 42px) / 2;
+                                width: 42px;
+                                height: 42px;
+                                icon-color: HarmoniaTheme.text-muted;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: HarmoniaTheme.space-sm;
+
+                            Text {
+                                text: HarmoniaStrings.artist_kicker;
+                                font-size: HarmoniaTheme.font-meta;
+                                font-weight: 500;
+                                color: HarmoniaTheme.text-secondary;
+                            }
+
+                            Text {
+                                text: root.selected-artist.name;
+                                font-size: 28px;
+                                font-weight: 600;
+                                color: HarmoniaTheme.text-primary;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: root.selected-artist.stats_label != ""
+                                    ? root.selected-artist.stats_label
+                                    : root.selected-artist.album_count_label;
+                                font-size: HarmoniaTheme.font-body;
+                                color: HarmoniaTheme.text-muted;
+                            }
+
+                            if root.selected-artist.bio != "": Text {
+                                text: root.selected-artist.bio;
+                                font-size: HarmoniaTheme.font-meta;
+                                color: HarmoniaTheme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            if root.artist-tracks.length > 0: HorizontalLayout {
+                                spacing: HarmoniaTheme.space-md;
+                                alignment: start;
+
+                                GlassButton {
+                                    text: HarmoniaStrings.artist_play_all;
+                                    variant: "primary";
+                                    clicked => { root.play-artist(root.selected-artist-id); }
+                                    Rectangle {
+                                        width: 13px;
+                                        IconPlay {
+                                            x: 0px;
+                                            y: (parent.height - 13px) / 2;
+                                            width: 13px;
+                                            height: 13px;
+                                            icon-color: HarmoniaTheme.text-on-accent;
+                                        }
+                                    }
+                                }
+
+                                art-queue-btn := GlassButton {
+                                    text: HarmoniaStrings.artist_add_queue;
+                                    variant: "secondary";
+                                    clicked => { root.queue-artist(root.selected-artist-id); }
+                                    Rectangle {
+                                        width: 14px;
+                                        IconPlus {
+                                            x: 0px;
+                                            y: (parent.height - 14px) / 2;
+                                            width: 14px;
+                                            height: 14px;
+                                            icon-color: art-queue-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.accent-bright;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Discography & Songs Sections (Albums before Tracks)
+            VerticalLayout {
+                padding-left: HarmoniaTheme.space-xl;
+                padding-right: HarmoniaTheme.space-xl;
+                padding-top: HarmoniaTheme.space-xl;
+                padding-bottom: HarmoniaTheme.player-clearance;
+                spacing: HarmoniaTheme.space-xl;
+
+                if root.artist-albums.length > 0: VerticalLayout {
+                    spacing: HarmoniaTheme.space-md;
+
+                    Text {
+                        text: HarmoniaStrings.artist_albums_section;
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    artist-alb-grid := Rectangle {
+                        property <length> gap: 16px;
+                        property <int> cols: max(2, floor((self.width + self.gap) / 206px));
+                        property <length> card-w: max(140px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+                        property <length> card-h: self.card-w + 54px;
+                        property <int> rows: ceil(root.artist-albums.length / self.cols);
+                        height: self.rows * (self.card-h + self.gap);
+
+                        for alb[idx] in root.artist-albums: GlassAlbumCard {
+                            x: mod(idx, artist-alb-grid.cols) * (artist-alb-grid.card-w + artist-alb-grid.gap);
+                            y: floor(idx / artist-alb-grid.cols) * (artist-alb-grid.card-h + artist-alb-grid.gap);
+                            width: artist-alb-grid.card-w;
+                            height: artist-alb-grid.card-h;
+                            album: alb;
+                            clicked => { root.select-album(alb.id); }
+                            play-clicked => { root.play-album(alb.id); }
+                            context-requested(mx, my) => {
+                                root.album-context(alb.id, self.absolute-position.x + mx, self.absolute-position.y + my);
+                            }
+                        }
+                    }
+                }
+
+                if root.artist-tracks.length > 0: VerticalLayout {
+                    spacing: HarmoniaTheme.space-sm;
+
+                    Text {
+                        text: HarmoniaStrings.artist_tracks_section;
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                    }
+
+                    for tr[idx] in root.artist-tracks: TrackRow {
+                        track: tr;
+                        row-index: idx;
+                        is-active: tr.id == root.current-track-id;
+                        is-selected: tr.id == root.selected-track-id;
+                        show-artwork: true;
+                        show-album: true;
+
+                        play-clicked => { root.play-track(tr.id); }
+                        select-clicked => { root.selected-track-id = tr.id; }
+                        add-to-playlist-clicked => { root.add-to-playlist(tr.id); }
+                        album-clicked(aid) => { root.select-album(aid); }
+                        context-clicked(mx, my) => { root.track-context(tr.id, mx, my); }
+                    }
+                }
+
+                if root.artist-albums.length == 0 && root.artist-tracks.length == 0: Text {
+                    text: HarmoniaStrings.artist_empty_tracks;
+                    font-size: HarmoniaTheme.font-body;
+                    color: HarmoniaTheme.text-muted;
+                }
+            }
+        }
+    }
+}

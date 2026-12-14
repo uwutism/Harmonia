@@ -1,0 +1,295 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { TrackItem } from "../types.slint";
+import { IconPlay, IconPlus, IconMore, IconTracks } from "icons.slint";
+
+// Reusable Spotify-inspired dense track row shared across Album Detail,
+// Tracks View, Artist Detail, Home, and Search Results.
+export component TrackRow inherits Rectangle {
+    in property <TrackItem> track;
+    in property <int> row-index: 0;
+    in property <bool> is-active: false;
+    in property <bool> is-selected: false;
+    in property <bool> use-track-number: false;
+    in property <bool> show-artwork: true;
+    in property <bool> show-album: true;
+    in property <bool> compact: false;
+
+    callback play-clicked();
+    callback select-clicked();
+    callback add-to-playlist-clicked();
+    callback album-clicked(string);
+    callback context-clicked(length, length);
+
+    property <bool> album-hovered: false;
+    property <bool> is-hovered: row-touch.has-hover || q-touch.has-hover || m-touch.has-hover || root.album-hovered;
+    property <bool> is-focused: key-scope.has-focus;
+
+    height: root.compact ? 44px : 50px;
+    border-radius: HarmoniaTheme.radius-control;
+    background: root.is-active
+        ? HarmoniaTheme.glass-elevated
+        : root.is-selected
+            ? HarmoniaTheme.accent-subtle-bg
+            : (root.is-hovered || root.is-focused)
+                ? HarmoniaTheme.glass-card-hover-bg
+                : transparent;
+    border-width: root.is-focused ? 1.5px : 0px;
+    border-color: HarmoniaTheme.accent-focus;
+    inner-shadow-offset-y: (root.is-active || root.is-hovered || root.is-selected) ? 1px : 0px;
+    inner-shadow-blur: (root.is-active || root.is-hovered || root.is-selected) ? 6px : 0px;
+    inner-shadow-color: (root.is-active || root.is-hovered || root.is-selected)
+        ? (root.is-active ? HarmoniaTheme.glass-rim-accent : HarmoniaTheme.inner-shadow-card)
+        : transparent;
+    accessible-role: button;
+    accessible-label: root.track.title + (root.track.artist != "" ? (" — " + root.track.artist) : "");
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if ev.text == Key.Return || ev.text == " " {
+                root.play-clicked();
+                return accept;
+            }
+            if ev.text == Key.Menu {
+                root.context-clicked(parent.width - 24px, parent.height / 2);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // Left vivid sky-blue active/selected track indicator rail
+    if root.is-active || root.is-selected: Rectangle {
+        x: 2px;
+        y: (parent.height - 22px) / 2;
+        width: 3px;
+        height: 22px;
+        border-radius: 1.5px;
+        background: root.is-active ? HarmoniaTheme.accent-bright : HarmoniaTheme.accent-primary;
+    }
+
+    row-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            key-scope.focus();
+            root.select-clicked();
+            root.play-clicked();
+        }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right {
+                key-scope.focus();
+                root.select-clicked();
+                root.context-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        alignment: stretch;
+
+        // Column 1: # or Play icon
+        Rectangle {
+            width: 28px;
+            if root.is-active || root.is-hovered || root.is-focused: IconPlay {
+                x: (parent.width - 13px) / 2 + 1px;
+                y: (parent.height - 13px) / 2;
+                width: 13px;
+                height: 13px;
+                icon-color: root.is-active ? HarmoniaTheme.accent-bright : HarmoniaTheme.accent-hover;
+            }
+            if !root.is-active && !root.is-hovered && !root.is-focused: Text {
+                text: (root.use-track-number && root.track.track_number > 0)
+                    ? root.track.track_number
+                    : (root.row-index + 1);
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Column 2: Optional Thumb + Title + Artist
+        HorizontalLayout {
+            horizontal-stretch: 2;
+            min-width: 0px;
+            preferred-width: 0px;
+            spacing: 10px;
+            alignment: stretch;
+
+            if root.show-artwork: Rectangle {
+                y: (parent.height - 34px) / 2;
+                width: 34px;
+                height: 34px;
+                border-radius: 6px;
+                background: HarmoniaTheme.surface-card;
+                clip: true;
+
+                if root.track.has_artwork: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.track.artwork;
+                    image-fit: cover;
+                }
+                if !root.track.has_artwork: IconTracks {
+                    x: (parent.width - 14px) / 2;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    icon-color: root.is-active ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-muted;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    min-width: 0px;
+                    text: root.track.title;
+                    font-size: HarmoniaTheme.font-body;
+                    font-weight: root.is-active ? 600 : 500;
+                    color: root.is-active ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                    overflow: elide;
+                }
+
+                if root.track.artist != "": Text {
+                    min-width: 0px;
+                    text: root.track.artist;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-muted;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Column 3: Optional Album link
+        if root.show-album: Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            clip: true;
+
+            alb-touch := TouchArea {
+                enabled: root.track.album_id != "";
+                mouse-cursor: self.enabled ? pointer : default;
+                changed has-hover => { root.album-hovered = self.has-hover; }
+                clicked => {
+                    if root.track.album_id != "" {
+                        root.album-clicked(root.track.album_id);
+                    }
+                }
+            }
+
+            Text {
+                x: 4px;
+                width: max(0px, parent.width - 8px);
+                height: 100%;
+                text: root.track.album != "" ? root.track.album : HarmoniaStrings.tracks_empty_album_fallback;
+                font-size: HarmoniaTheme.font-meta;
+                color: (alb-touch.has-hover && root.track.album_id != "") ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-secondary;
+                vertical-alignment: center;
+                overflow: elide;
+                animate color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+            }
+        }
+
+        // Column 4: Format pill
+        if !root.compact: Rectangle {
+            width: 64px;
+            if root.track.format_label != "": Rectangle {
+                x: (parent.width - 52px) / 2;
+                y: (parent.height - 20px) / 2;
+                width: 52px;
+                height: 20px;
+                border-radius: 5px;
+                background: HarmoniaTheme.glass-subtle;
+                border-width: 1px;
+                border-color: HarmoniaTheme.border-subtle;
+
+                Text {
+                    text: root.track.format_label;
+                    font-size: 10px;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Column 5: Duration
+        Text {
+            width: 52px;
+            text: root.track.duration_label;
+            font-size: HarmoniaTheme.font-meta;
+            color: HarmoniaTheme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        // Column 6: Accessible Queue + Context Actions (never completely invisible at rest)
+        HorizontalLayout {
+            width: 62px;
+            spacing: 4px;
+            alignment: end;
+            opacity: (root.is-hovered || root.is-focused || root.is-active) ? 1.0 : 0.58;
+            animate opacity { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+            Rectangle {
+                y: (parent.height - 28px) / 2;
+                width: 28px;
+                height: 28px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: q-touch.has-hover ? HarmoniaTheme.accent-hover-bg : transparent;
+                accessible-role: button;
+                accessible-label: HarmoniaStrings.track_add_playlist_label;
+
+                IconPlus {
+                    x: (parent.width - 14px) / 2;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    icon-color: q-touch.has-hover ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-secondary;
+                }
+                q-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.add-to-playlist-clicked(); }
+                }
+            }
+
+            Rectangle {
+                y: (parent.height - 28px) / 2;
+                width: 28px;
+                height: 28px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: m-touch.has-hover ? HarmoniaTheme.accent-hover-bg : transparent;
+                accessible-role: button;
+                accessible-label: HarmoniaStrings.track_actions_label;
+
+                IconMore {
+                    x: (parent.width - 14px) / 2;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    icon-color: m-touch.has-hover ? HarmoniaTheme.accent-hover : HarmoniaTheme.text-secondary;
+                }
+                m-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.context-clicked(self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                    }
+                }
+            }
+        }
+    }
+}

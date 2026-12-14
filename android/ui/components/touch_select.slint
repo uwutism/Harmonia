@@ -1,0 +1,137 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { LanguageOption } from "../types.slint";
+import { MobileGlassSurface, MobileGlassRim } from "glass_surface.slint";
+import { IconChevronDown } from "icons.slint";
+
+export component TouchSelect inherits VerticalLayout {
+    in property <[LanguageOption]> options: [];
+    in property <string> current-code: "";
+    in property <string> placeholder: "";
+
+    callback selected(string);
+
+    property <bool> dropdown-open: false;
+    spacing: 8px;
+
+    pure function resolve-current-label(opts: [LanguageOption], code: string, fallback: string) -> string {
+        if opts.length > 0 && opts[0].code == code {
+            return opts[0].label;
+        }
+        if opts.length > 1 && opts[1].code == code {
+            return opts[1].label;
+        }
+        if opts.length > 2 && opts[2].code == code {
+            return opts[2].label;
+        }
+        if opts.length > 3 && opts[3].code == code {
+            return opts[3].label;
+        }
+        if opts.length > 0 {
+            return opts[0].label;
+        }
+        fallback
+    }
+
+    Rectangle {
+        height: max(46px, trig-row.preferred-height + 16px);
+        border-radius: HarmoniaTheme.radius-md;
+        background: root.dropdown-open ? HarmoniaTheme.glass-elevated : HarmoniaTheme.glass-input-bg;
+        animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+        inner-shadow-offset-y: 1px;
+        inner-shadow-blur: 7px;
+        inner-shadow-color: root.dropdown-open ? HarmoniaTheme.inner-shadow-card : HarmoniaTheme.inner-shadow-recessed;
+        clip: true;
+        accessible-role: button;
+        accessible-label: resolve-current-label(root.options, root.current-code, root.placeholder);
+
+        MobileGlassRim {
+            width: 100%;
+            height: 100%;
+            tier: "card";
+            radius: parent.border-radius;
+            accent: root.dropdown-open;
+        }
+
+        trig-touch := TouchArea {
+            clicked => { root.dropdown-open = !root.dropdown-open; }
+        }
+
+        trig-row := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 12px;
+            spacing: 10px;
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: resolve-current-label(root.options, root.current-code, root.placeholder);
+                font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                font-weight: 500;
+                color: HarmoniaTheme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            IconChevronDown {
+                y: (parent.height - 18px) / 2;
+                icon-color: root.dropdown-open ? HarmoniaTheme.accent-active : HarmoniaTheme.text-secondary;
+            }
+        }
+    }
+
+    if root.dropdown-open: MobileGlassSurface {
+        level: "elevated";
+        corner-radius: HarmoniaTheme.radius-md;
+        height: list-col.preferred-height;
+        animate opacity { duration: HarmoniaTheme.dur-popover; easing: ease-out; }
+
+        list-col := VerticalLayout {
+            padding: 4px;
+            spacing: 4px;
+
+            for opt in root.options: Rectangle {
+                height: max(44px, opt-txt.preferred-height + 14px);
+                border-radius: HarmoniaTheme.radius-sm;
+                background: opt.code == root.current-code
+                    ? HarmoniaTheme.accent-subtle-bg
+                    : (opt-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : transparent);
+                border-width: opt.code == root.current-code ? 1px : 0px;
+                border-color: HarmoniaTheme.accent-border;
+                accessible-role: button;
+                accessible-label: opt.label;
+
+                opt-touch := TouchArea {
+                    clicked => {
+                        root.dropdown-open = false;
+                        root.selected(opt.code);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+
+                    opt-txt := Text {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: opt.label;
+                        font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                        font-weight: opt.code == root.current-code ? 600 : 400;
+                        color: opt.code == root.current-code ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if opt.code == root.current-code: Rectangle {
+                        y: (parent.height - 8px) / 2;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: HarmoniaTheme.accent-primary;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,30 @@
+[package]
+name = "harmonia-desktop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+embedded-server = ["dep:harmonia"]
+lite = ["dep:lofty", "dep:walkdir", "dep:serde"]
+
+[dependencies]
+harmonia = { path = "../server", optional = true }
+harmonia-shared = { path = "../shared" }
+lofty = { version = "0.25.5", optional = true }
+walkdir = { version = "2.5.1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+arboard = { version = "3.7.0", default-features = false }
+chrono = "0.4"
+futures-util = "0.3.34"
+keyring = "4.2.0"
+qrcode = { version = "0.15.0", features = ["svg"] }
+reqwest = { version = "0.13.5", features = ["json"] }
+rodio = "0.23.0"
+serde_json = "1.0.154"
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-skia", "compat-1-2"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "sync", "time"] }
+tokio-tungstenite = "0.29.0"
+url = "2.5.9"
+
+[build-dependencies]
+slint-build = "1.19.1"

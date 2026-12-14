@@ -1,0 +1,299 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { QueueItem } from "../types.slint";
+import { GlassButton, GlassIconButton } from "glass_button.slint";
+import { GlassSpecularRim } from "glass_panel.slint";
+import { IconClose, IconPlay, IconTrash, IconQueue } from "icons.slint";
+
+component QueueTrackRow inherits Rectangle {
+    in property <QueueItem> item;
+    in property <int> idx;
+    callback play-clicked();
+    callback remove-clicked();
+
+    property <bool> is-hovered: row-touch.has-hover || del-touch.has-hover || key-scope.has-focus;
+
+    height: 50px;
+    border-radius: HarmoniaTheme.radius-control;
+    background: root.item.is_current
+        ? HarmoniaTheme.selection-background
+        : (root.is-hovered ? HarmoniaTheme.glass-card-hover-bg : transparent);
+    border-width: key-scope.has-focus ? 1.5px : (root.item.is_current ? 1px : 0px);
+    border-color: key-scope.has-focus ? HarmoniaTheme.accent-focus : HarmoniaTheme.accent-border;
+    inner-shadow-offset-y: (root.item.is_current || root.is-hovered) ? 1px : 0px;
+    inner-shadow-blur: (root.item.is_current || root.is-hovered) ? 6px : 0px;
+    inner-shadow-color: (root.item.is_current || root.is-hovered)
+        ? (root.item.is_current ? HarmoniaTheme.glass-rim-accent : HarmoniaTheme.inner-shadow-card)
+        : #00000000;
+    accessible-role: button;
+    accessible-label: root.item.title;
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+    animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if ev.text == Key.Return || ev.text == " " {
+                root.play-clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.item.is_current: Rectangle {
+        x: 2px;
+        y: 12px;
+        width: 3px;
+        height: 26px;
+        border-radius: 1.5px;
+        background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright;
+    }
+
+    row-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.play-clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        Rectangle {
+            y: (parent.height - 24px) / 2;
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            background: root.item.is_current ? HarmoniaTheme.accent-subtle-bg : HarmoniaTheme.surface-secondary;
+            border-width: root.item.is_current ? 1px : 0px;
+            border-color: HarmoniaTheme.accent-border;
+
+            if root.item.is_current || root.is-hovered: IconPlay {
+                x: (parent.width - 10px) / 2 + 1px;
+                y: (parent.height - 10px) / 2;
+                width: 10px;
+                height: 10px;
+                icon-color: root.item.is_current
+                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                    : HarmoniaTheme.accent-hover;
+            }
+
+            if !root.item.is_current && !root.is-hovered: Text {
+                text: root.idx + 1;
+                font-size: 11px;
+                color: HarmoniaTheme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                font-size: 13px;
+                font-weight: root.item.is_current ? 600 : 500;
+                color: root.item.is_current
+                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                    : HarmoniaTheme.text-primary;
+                overflow: elide;
+                animate color { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+            }
+            Text {
+                text: root.item.artist != "" ? root.item.artist : HarmoniaStrings.unknown_artist;
+                font-size: 11px;
+                color: HarmoniaTheme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.item.duration_label;
+            font-size: 11px;
+            color: HarmoniaTheme.text-muted;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            y: (parent.height - 26px) / 2;
+            width: 26px;
+            height: 26px;
+            border-radius: 7px;
+            opacity: root.is-hovered ? 1.0 : (HarmoniaTheme.is-light ? 0.72 : 0.56);
+            background: del-touch.has-hover ? HarmoniaTheme.status-error-bg : transparent;
+            accessible-role: button;
+            accessible-label: HarmoniaStrings.queue_remove_label;
+            animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-in-out; }
+
+            IconTrash {
+                x: (parent.width - 13px) / 2;
+                y: (parent.height - 13px) / 2;
+                width: 13px;
+                height: 13px;
+                icon-color: del-touch.has-hover ? HarmoniaTheme.status-error : HarmoniaTheme.icon-secondary;
+            }
+
+            del-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.remove-clicked(); }
+            }
+        }
+    }
+}
+
+export component GlassQueuePanel inherits Rectangle {
+    in property <bool> open: false;
+    in property <bool> compact: false;
+    in property <[QueueItem]> items: [];
+
+    callback close();
+    callback clear-queue();
+    callback play-index(int);
+    callback remove-index(int);
+
+    width: root.open ? (root.compact ? 268px : 308px) : 0px;
+    opacity: root.open ? 1.0 : 0.0;
+    visible: self.width > 4px;
+    clip: true;
+
+    animate width {
+        duration: HarmoniaTheme.reduced-motion ? 0ms : HarmoniaTheme.dur-panel;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    animate opacity { duration: HarmoniaTheme.dur-panel; easing: ease-out; }
+
+    border-radius: HarmoniaTheme.radius-panel;
+    background: HarmoniaTheme.glass-floating-bg;
+    backdrop-blur: root.open ? HarmoniaTheme.blur-floating : 0px;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-blur: 12px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-floating;
+    drop-shadow-blur: 22px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: HarmoniaTheme.shadow-floating;
+
+    if root.open: GlassSpecularRim {
+        width: 100%;
+        height: 100%;
+        tier: "floating";
+        radius: HarmoniaTheme.radius-panel;
+        show-sheen: true;
+    }
+
+    VerticalLayout {
+        padding: HarmoniaTheme.space-md;
+        padding-left: HarmoniaTheme.space-lg;
+        padding-right: HarmoniaTheme.space-lg;
+        spacing: HarmoniaTheme.space-md;
+
+        HorizontalLayout {
+            alignment: space-between;
+            HorizontalLayout {
+                spacing: 8px;
+                IconQueue {
+                    y: (parent.height - 16px) / 2;
+                    icon-color: HarmoniaTheme.accent-primary;
+                }
+                Text {
+                    text: HarmoniaStrings.queue_title;
+                    font-size: HarmoniaTheme.font-section;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                if root.items.length > 0: GlassButton {
+                    text: HarmoniaStrings.queue_clear;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.clear-queue(); }
+                }
+                close-btn := GlassIconButton {
+                    size: 28px;
+                    circular: true;
+                    label: HarmoniaStrings.queue_close_label;
+                    clicked => { root.close(); }
+                    IconClose {
+                        x: (parent.width - 13px) / 2;
+                        y: (parent.height - 13px) / 2;
+                        width: 13px;
+                        height: 13px;
+                        icon-color: close-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary;
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: HarmoniaTheme.divider; }
+
+        if root.items.length == 0: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: HarmoniaStrings.queue_empty_title;
+                    font-size: 14px;
+                    font-weight: 500;
+                    color: HarmoniaTheme.text-secondary;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: HarmoniaStrings.queue_empty_hint;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.items.length > 0: sv := ScrollView {
+            vertical-stretch: 1;
+            min-height: 0px;
+
+            VerticalLayout {
+                width: sv.visible-width;
+                padding-bottom: HarmoniaTheme.player-clearance;
+                spacing: 6px;
+                alignment: start;
+
+                for item[idx] in root.items: VerticalLayout {
+                    spacing: 4px;
+
+                    if item.is_current: Text {
+                        text: HarmoniaStrings.queue_now_playing;
+                        font-size: HarmoniaTheme.font-micro;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-muted;
+                    }
+
+                    if !item.is_current && idx == 0: Text {
+                        text: HarmoniaStrings.queue_next_up;
+                        font-size: HarmoniaTheme.font-micro;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-muted;
+                    }
+
+                    QueueTrackRow {
+                        item: item;
+                        idx: idx;
+                        play-clicked => { root.play-index(item.index); }
+                        remove-clicked => { root.remove-index(item.index); }
+                    }
+                }
+            }
+        }
+    }
+}

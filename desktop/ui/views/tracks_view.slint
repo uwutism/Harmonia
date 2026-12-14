@@ -1,0 +1,157 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { TrackItem } from "../types.slint";
+import { GlassPanel } from "../components/glass_panel.slint";
+import { GlassButton } from "../components/glass_button.slint";
+import { TrackRow } from "../components/track_row.slint";
+
+export component TracksView inherits Rectangle {
+    in property <[TrackItem]> tracks: [];
+    in property <string> current-track-id: "";
+    in-out property <string> selected-track-id: "";
+    in property <bool> connected: false;
+    in property <bool> is-lite: false;
+    in property <string> subtitle: "";
+
+    callback play-track(string);
+    callback add-to-playlist(string);
+    callback select-album(string);
+    callback track-context(string, length, length);
+    callback connect-clicked();
+    callback select-folder-clicked();
+
+    background: transparent;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            width: sv.visible-width;
+            padding-left: HarmoniaTheme.space-xl;
+            padding-right: HarmoniaTheme.space-xl;
+            padding-top: HarmoniaTheme.stage-top-inset;
+            padding-bottom: HarmoniaTheme.player-clearance;
+            spacing: HarmoniaTheme.space-lg;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: HarmoniaStrings.tracks_title;
+                    font-size: HarmoniaTheme.font-page-title;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+                Text {
+                    text: root.subtitle;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.tracks.length == 0: GlassPanel {
+                level: "card";
+                height: max(180px, empty-tracks.preferred-height);
+                empty-tracks := VerticalLayout {
+                    alignment: center;
+                    spacing: HarmoniaTheme.space-md;
+                    padding: HarmoniaTheme.space-xl;
+
+                    Text {
+                        text: root.is-lite
+                            ? HarmoniaStrings.lite_empty_library_title
+                            : (root.connected
+                                ? HarmoniaStrings.tracks_empty_library_title
+                                : HarmoniaStrings.tracks_empty_disconnected_title);
+                        font-size: HarmoniaTheme.font-section;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.is-lite
+                            ? HarmoniaStrings.lite_empty_library_body
+                            : (root.connected
+                                ? HarmoniaStrings.tracks_empty_connected_body
+                                : HarmoniaStrings.tracks_empty_disconnected_body);
+                        font-size: HarmoniaTheme.font-body;
+                        color: HarmoniaTheme.text-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.is-lite || !root.connected: HorizontalLayout {
+                        alignment: center;
+                        GlassButton {
+                            text: root.is-lite ? HarmoniaStrings.lite_select_folder_cta : HarmoniaStrings.connect_to_server_cta;
+                            variant: "primary";
+                            clicked => {
+                                if root.is-lite {
+                                    root.select-folder-clicked();
+                                } else {
+                                    root.connect-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Full-width table directly on stage (no double border box)
+            if root.tracks.length > 0: VerticalLayout {
+                spacing: 2px;
+
+                HorizontalLayout {
+                    height: 32px;
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 12px;
+
+                    Text { width: 28px; text: HarmoniaStrings.tracks_col_index; font-size: 11px; font-weight: 500; color: HarmoniaTheme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: HarmoniaStrings.tracks_col_title; font-size: 11px; font-weight: 500; color: HarmoniaTheme.text-muted; vertical-alignment: center; overflow: elide; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        clip: true;
+                        Text {
+                            x: 4px;
+                            width: max(0px, parent.width - 8px);
+                            height: 100%;
+                            text: HarmoniaStrings.tracks_col_album;
+                            font-size: 11px;
+                            font-weight: 500;
+                            color: HarmoniaTheme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    Text { width: 64px; text: HarmoniaStrings.tracks_col_format; font-size: 11px; font-weight: 500; color: HarmoniaTheme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { width: 52px; text: HarmoniaStrings.tracks_col_time; font-size: 11px; font-weight: 500; color: HarmoniaTheme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    Rectangle { width: 62px; }
+                }
+
+                Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+                Rectangle { height: 2px; }
+
+                for track[idx] in root.tracks: TrackRow {
+                    track: track;
+                    row-index: idx;
+                    is-active: track.id == root.current-track-id;
+                    is-selected: track.id == root.selected-track-id;
+                    show-artwork: true;
+                    show-album: true;
+
+                    play-clicked => { root.play-track(track.id); }
+                    select-clicked => { root.selected-track-id = track.id; }
+                    add-to-playlist-clicked => { root.add-to-playlist(track.id); }
+                    album-clicked(aid) => { root.select-album(aid); }
+                    context-clicked(mx, my) => { root.track-context(track.id, mx, my); }
+                }
+            }
+        }
+    }
+}

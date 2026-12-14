@@ -1,0 +1,317 @@
+// Centralized reactive localization dictionary for Harmonia Desktop.
+// Defaults to Russian ("ru") and updates atomically from Rust (`desktop/src/i18n.rs`) on switch.
+
+export global HarmoniaStrings {
+    in-out property <string> locale: "ru";
+
+    // App & Sidebar
+    in-out property <string> app_title: "Harmonia";
+    in-out property <string> nav_home: "Главная";
+    in-out property <string> nav_search: "Поиск";
+    in-out property <string> sidebar_subtitle: "Аудиоплеер";
+    in-out property <string> sidebar_library_heading: "Медиатека";
+    in-out property <string> sidebar_quick_picks: "Недавно добавлено";
+    in-out property <string> nav_albums: "Альбомы";
+    in-out property <string> nav_tracks: "Треки";
+    in-out property <string> nav_artists: "Исполнители";
+    in-out property <string> nav_playlists: "Плейлисты";
+    in-out property <string> nav_devices: "Устройства";
+    in-out property <string> nav_settings: "Настройки";
+    in-out property <string> nav_skia_poc: "Тест Liquid Glass";
+    in-out property <string> sidebar_server_online: "Сервер в сети";
+    in-out property <string> sidebar_server_offline: "Не в сети";
+    in-out property <string> sidebar_connect_prompt: "Подключитесь для просмотра";
+
+    // Top Bar
+    in-out property <string> top_page_albums: "Альбомы";
+    in-out property <string> top_page_tracks: "Треки";
+    in-out property <string> top_page_search: "Поиск";
+    in-out property <string> top_page_artists: "Исполнители";
+    in-out property <string> top_page_playlists: "Плейлисты";
+    in-out property <string> top_page_devices: "Устройства и сопряжение";
+    in-out property <string> top_page_settings: "Настройки";
+    in-out property <string> top_back_to_albums: "Назад";
+    in-out property <string> top_search_placeholder: "Поиск треков, альбомов, исполнителей...";
+    in-out property <string> top_refresh_library: "Обновить медиатеку";
+    in-out property <string> top_connect: "Подключить";
+
+    // Home & Search Views
+    in-out property <string> home_title: "Главная";
+    in-out property <string> home_recent_played: "Недавно прослушано";
+    in-out property <string> home_quick_access: "Быстрый доступ";
+    in-out property <string> home_recent_albums: "Недавно добавленные альбомы";
+    in-out property <string> home_artists_title: "Исполнители";
+    in-out property <string> home_open_albums: "Все альбомы";
+    in-out property <string> home_open_tracks: "Все треки";
+    in-out property <string> home_empty_title: "Подключите медиатеку Harmonia";
+    in-out property <string> home_empty_body: "Подключитесь к серверу Harmonia для просмотра альбомов, исполнителей, треков и воспроизведения музыки.";
+    in-out property <string> search_title: "Поиск";
+    in-out property <string> search_subtitle_idle: "Ищите треки, альбомы и исполнителей в вашей медиатеке Harmonia.";
+    in-out property <string> search_top_result: "Лучшее совпадение";
+    in-out property <string> search_type_artist: "Исполнитель";
+    in-out property <string> search_type_album: "Альбом";
+    in-out property <string> search_type_track: "Трек";
+    in-out property <string> search_songs_title: "Треки";
+    in-out property <string> search_albums_title: "Альбомы";
+    in-out property <string> search_artists_title: "Исполнители";
+    in-out property <string> search_browse_hint: "Разделы медиатеки";
+
+    // Shared fallbacks & buttons
+    in-out property <string> input_default_placeholder: "Поиск...";
+    in-out property <string> unknown_artist: "Неизвестный исполнитель";
+    in-out property <string> connect_to_server_cta: "Подключиться к серверу";
+    in-out property <string> lite_empty_library_title: "Локальная медиатека пуста";
+    in-out property <string> lite_empty_library_body: "Выберите папку с музыкой в Настройках, чтобы просканировать и слушать аудиофайлы.";
+    in-out property <string> lite_select_folder_cta: "Выбрать папку с музыкой";
+    in-out property <string> lite_library_subtitle: "Выберите папку с музыкой для индексации локальных файлов.";
+
+    // Albums View
+    in-out property <string> albums_title: "Альбомы";
+    in-out property <string> albums_sort_label: "Сортировка:";
+    in-out property <string> albums_sort_year: "По году";
+    in-out property <string> albums_sort_artist: "По исполнителю";
+    in-out property <string> albums_sort_title: "По названию";
+    in-out property <string> albums_sort_year_by_artist: "Годы по исполнителям";
+    in-out property <string> albums_dir_asc: "↑ По возрастанию";
+    in-out property <string> albums_dir_desc: "↓ По убыванию";
+    in-out property <string> albums_group_toggle: "Группировать";
+    in-out property <string> albums_unknown_year: "Год не указан";
+    in-out property <string> albums_various_artists: "Разные исполнители";
+    in-out property <string> albums_empty_connected_title: "Медиатека альбомов пуста";
+    in-out property <string> albums_empty_disconnected_title: "Нет подключения к серверу";
+    in-out property <string> albums_empty_connected_body: "Запустите сканирование в Настройках или добавьте аудиофайлы на сервер.";
+    in-out property <string> albums_empty_disconnected_body: "Подключитесь к серверу Harmonia для просмотра альбомов, обложек и воспроизведения.";
+    in-out property <string> albums_all_back: "Все альбомы";
+    in-out property <string> album_kicker: "Альбом";
+    in-out property <string> album_play: "Слушать альбом";
+    in-out property <string> album_play_short: "Слушать";
+    in-out property <string> album_add_queue: "В очередь";
+    in-out property <string> track_queue_label: "Добавить в очередь";
+    in-out property <string> track_add_playlist_label: "Добавить в плейлист";
+    in-out property <string> track_actions_label: "Действия с треком";
+
+    // Tracks View
+    in-out property <string> tracks_title: "Треки";
+    in-out property <string> tracks_search_title: "Результаты поиска";
+    in-out property <string> tracks_empty_search_title: "Совпадений не найдено";
+    in-out property <string> tracks_empty_library_title: "В медиатеке нет треков";
+    in-out property <string> tracks_empty_disconnected_title: "Нет подключения к серверу";
+    in-out property <string> tracks_empty_connected_body: "Попробуйте другой запрос или просканируйте папку с музыкой.";
+    in-out property <string> tracks_empty_disconnected_body: "Подключитесь к серверу Harmonia для поиска и воспроизведения треков.";
+    in-out property <string> tracks_col_index: "#";
+    in-out property <string> tracks_col_title: "Название";
+    in-out property <string> tracks_col_album: "Альбом";
+    in-out property <string> tracks_col_format: "Формат";
+    in-out property <string> tracks_col_time: "Время";
+    in-out property <string> tracks_empty_album_fallback: "-";
+
+    // Artists View
+    in-out property <string> artists_title: "Исполнители";
+    in-out property <string> artists_empty_connected_title: "Исполнители пока не найдены";
+    in-out property <string> artists_empty_disconnected_title: "Нет подключения к серверу";
+    in-out property <string> artists_all_back: "Все исполнители";
+    in-out property <string> artist_kicker: "Исполнитель";
+    in-out property <string> artist_play_all: "Слушать";
+    in-out property <string> artist_add_queue: "В очередь";
+    in-out property <string> artist_albums_section: "Дискография";
+    in-out property <string> artist_tracks_section: "Треки";
+    in-out property <string> artist_empty_tracks: "Для этого исполнителя пока нет индексированных треков.";
+
+    // Devices View
+    in-out property <string> devices_title: "Устройства и сопряжение";
+    in-out property <string> devices_subtitle_desc: "Подключение мобильных устройств со сквозным шифрованием учётных данных (Security v2).";
+    in-out property <string> devices_pair_title: "Новое устройство";
+    in-out property <string> devices_pair_desc: "Одноразовый QR-код для сопряжения";
+    in-out property <string> devices_regenerate_qr: "Обновить QR";
+    in-out property <string> devices_start_pairing: "Создать QR-код";
+    in-out property <string> devices_qr_connected_hint: "Нажмите «Создать QR-код» для начала короткой сессии сопряжения.";
+    in-out property <string> devices_qr_disconnected_hint: "Сначала подключитесь к серверу для начала сопряжения.";
+    in-out property <string> devices_pending_title: "Ожидающие запросы";
+    in-out property <string> devices_approve_label: "Подтвердить сопряжение";
+    in-out property <string> devices_reject_label: "Отклонить сопряжение";
+    in-out property <string> devices_pairing_url_label: "Публичный адрес сервера для QR (LAN / Tailscale)";
+    in-out property <string> devices_pairing_url_placeholder: "Например: http://100.78.60.25:8083";
+    in-out property <string> devices_capability_title: "Ключ доставки (одноразовый)";
+    in-out property <string> devices_capability_hint: "Временное одноразовое значение авторизации. Введите этот 64-символьный ключ в поток сопряжения на Android.";
+    in-out property <string> devices_capability_copy: "Копировать ключ";
+    in-out property <string> devices_capability_copied: "Скопировано";
+    in-out property <string> devices_capability_dismiss: "Скрыть";
+    in-out property <string> devices_capability_device_prefix: "Устройство: ";
+    in-out property <string> devices_authorized_title: "Авторизованные устройства";
+    in-out property <string> devices_refresh: "Обновить";
+    in-out property <string> devices_empty_title: "Сопряжённых устройств пока нет";
+    in-out property <string> devices_last_seen_prefix: " · Активность: ";
+    in-out property <string> devices_rename: "Переименовать";
+    in-out property <string> devices_revoke_label: "Отозвать устройство";
+    in-out property <string> devices_status_active: "Активно";
+    in-out property <string> devices_status_revoked: "Отозвано";
+    in-out property <string> devices_delete_revoked_label: "Удалить отозванное устройство";
+    in-out property <string> devices_delete_all_revoked: "Удалить все отозванные";
+    in-out property <string> devices_delete_confirm_title: "Удалить устройство?";
+    in-out property <string> devices_delete_confirm_body: "Отозванное устройство будет окончательно удалено с сервера.";
+    in-out property <string> devices_delete_all_confirm_title: "Удалить все отозванные устройства?";
+    in-out property <string> devices_delete_all_confirm_body: "Все отозванные устройства будут окончательно удалены с сервера. Активные устройства останутся.";
+    in-out property <string> devices_delete_btn: "Удалить";
+
+    // Settings View
+    in-out property <string> settings_title: "Настройки";
+    in-out property <string> settings_subtitle: "Адрес сервера Harmonia, учётные данные, язык и синхронизация медиатеки.";
+    in-out property <string> settings_conn_title: "Подключение к серверу";
+    in-out property <string> settings_server_url_label: "Адрес сервера";
+    in-out property <string> settings_api_token_label: "Токен API (хранится в связке ключей ОС)";
+    in-out property <string> settings_api_token_placeholder: "Введите Bearer-токен или оставьте пустым для сохранённого токена";
+    in-out property <string> settings_status_prefix: "Статус: ";
+    in-out property <string> settings_status_ready: "Готово";
+    in-out property <string> settings_reconnect: "Переподключить";
+    in-out property <string> settings_save_connect: "Сохранить и подключить";
+    in-out property <string> settings_discover_btn: "Найти в сети";
+    in-out property <string> settings_disconnect_btn: "Сбросить токен";
+    in-out property <string> settings_server_identity_prefix: "Сервер: ";
+    in-out property <string> settings_library_title: "Медиатека и воспроизведение";
+    in-out property <string> settings_library_placeholder: "Подключитесь для просмотра статистики медиатеки";
+    in-out property <string> settings_scan_library: "Сканировать медиатеку";
+    in-out property <string> settings_scan_running: "Сканирование...";
+    in-out property <string> settings_scan_cancel: "Отменить";
+    in-out property <string> settings_scan_cancelling: "Остановка...";
+    in-out property <string> settings_folder_title: "Папка с музыкой";
+    in-out property <string> settings_folder_indexed_label: "Индексированная папка";
+    in-out property <string> settings_folder_selected_label: "Выбранная папка";
+    in-out property <string> settings_folder_not_indexed: "Ещё не индексировалась";
+    in-out property <string> settings_folder_not_selected: "Не выбрана";
+    in-out property <string> settings_folder_browse_btn: "Выбрать папку...";
+    in-out property <string> settings_folder_apply_scan_btn: "Применить и просканировать";
+    in-out property <string> settings_folder_save_only_btn: "Сохранить путь";
+    in-out property <string> settings_folder_revert_btn: "Сбросить выбор";
+    in-out property <string> settings_folder_pending_notice: "Выбрана новая папка. Существующая медиатека, плейлисты и устройства сохраняются до подтверждения сканирования.";
+    in-out property <string> settings_folder_synced_notice: "Выбранная папка синхронизирована с индексированной медиатекой.";
+    in-out property <string> settings_language_label: "Язык интерфейса";
+    in-out property <string> settings_lang_ru: "Русский";
+    in-out property <string> settings_lang_en: "English";
+    in-out property <string> settings_theme_label: "Тема оформления";
+    in-out property <string> settings_theme_value: "Графит, мягкий синий, жидкое стекло";
+    in-out property <string> settings_version_label: "Версия клиента";
+    in-out property <string> theme_section_title: "Оформление и цветовая палитра";
+    in-out property <string> appearance_mode_label: "Режим оформления";
+    in-out property <string> appearance_mode_dark: "Тёмная";
+    in-out property <string> appearance_mode_light: "Светлая";
+    in-out property <string> appearance_mode_system: "Системная";
+    in-out property <string> appearance_reduced_motion_label: "Уменьшение движения";
+    in-out property <string> appearance_motion_system: "Системная";
+    in-out property <string> appearance_motion_on: "Вкл";
+    in-out property <string> appearance_motion_off: "Выкл";
+    in-out property <string> appearance_presets_label: "Готовые темы";
+    in-out property <string> appearance_custom_palettes_label: "Пользовательские палитры";
+    in-out property <string> theme_preset_default_name: "Графит (тёмная)";
+    in-out property <string> theme_preset_default_desc: "Тёмный графит с матовым стеклом и мягким синим акцентом";
+    in-out property <string> theme_preset_pure_white_name: "Чисто белая";
+    in-out property <string> theme_preset_pure_white_desc: "Контрастная белая поверхность без размытия";
+    in-out property <string> theme_preset_soft_light_name: "Мягкий свет";
+    in-out property <string> theme_preset_soft_light_desc: "Холодный светлый фон с мягкой глубиной";
+    in-out property <string> theme_preset_light_glass_name: "Светлое стекло";
+    in-out property <string> theme_preset_light_glass_desc: "Полупрозрачное холодное стекло на светлой базе";
+    in-out property <string> theme_target_accent: "Акцент";
+    in-out property <string> theme_target_bg: "Фон";
+    in-out property <string> theme_hex_label: "HEX (#RRGGBB)";
+    in-out property <string> theme_save_btn: "Сохранить тему";
+    in-out property <string> theme_cancel_preview_btn: "Отменить";
+    in-out property <string> theme_reset_btn: "Сбросить по умолчанию";
+    in-out property <string> theme_preview_notice: "Предпросмотр активен (изменения не сохранены)";
+    in-out property <string> theme_palettes_label: "Сохранённые палитры";
+    in-out property <string> theme_palette_name_placeholder: "Название пользовательской палитры";
+    in-out property <string> theme_save_palette_btn: "Сохранить палитру";
+
+    // Queue Panel
+    in-out property <string> queue_title: "Очередь";
+    in-out property <string> queue_now_playing: "Сейчас играет";
+    in-out property <string> queue_next_up: "Далее в очереди";
+    in-out property <string> queue_clear: "Очистить";
+    in-out property <string> queue_close_label: "Закрыть очередь";
+    in-out property <string> queue_remove_label: "Удалить из очереди";
+    in-out property <string> queue_empty_title: "Очередь пуста";
+    in-out property <string> queue_empty_hint: "Включите трек или альбом, чтобы начать прослушивание.";
+
+    // Player Bar
+    in-out property <string> player_nothing_playing: "Ничего не воспроизводится";
+    in-out property <string> player_select_hint: "Выберите трек или альбом";
+    in-out property <string> player_library_fallback: "Медиатека Harmonia";
+    in-out property <string> player_prev_label: "Предыдущий трек";
+    in-out property <string> player_play_label: "Воспроизвести";
+    in-out property <string> player_pause_label: "Пауза";
+    in-out property <string> player_next_label: "Следующий трек";
+    in-out property <string> player_shuffle_label: "Перемешать";
+    in-out property <string> player_repeat_off_label: "Повтор выключен";
+    in-out property <string> player_repeat_track_label: "Повтор трека";
+    in-out property <string> player_repeat_album_label: "Повтор альбома";
+    in-out property <string> player_stop_label: "Остановить воспроизведение";
+    in-out property <string> player_queue_label: "Показать или скрыть очередь";
+    in-out property <string> player_mute_label: "Выключить звук";
+    in-out property <string> player_unmute_label: "Включить звук";
+
+    // Context Menu
+    in-out property <string> ctx_play_now: "Слушать сейчас";
+    in-out property <string> ctx_add_queue: "Добавить в очередь";
+    in-out property <string> ctx_add_playlist: "Добавить в плейлист...";
+    in-out property <string> ctx_view_album: "Открыть альбом";
+    in-out property <string> ctx_view_artist: "Открыть исполнителя";
+    in-out property <string> ctx_edit_metadata: "Редактировать метаданные";
+
+    // Playlists & Cover Cropper
+    in-out property <string> playlists_title: "Плейлисты";
+    in-out property <string> playlists_new_btn: "Новый плейлист";
+    in-out property <string> playlists_empty_title: "Плейлистов пока нет";
+    in-out property <string> playlists_empty_body: "Создайте плейлист или добавьте трек кнопкой + на любой строке.";
+    in-out property <string> playlists_all_back: "Все плейлисты";
+    in-out property <string> playlist_kicker: "ПЛЕЙЛИСТ";
+    in-out property <string> playlist_play: "Слушать";
+    in-out property <string> playlist_add_queue: "В очередь";
+    in-out property <string> playlist_rename_btn: "Переименовать";
+    in-out property <string> playlist_cover_btn: "Обложка";
+    in-out property <string> playlist_delete_btn: "Удалить";
+    in-out property <string> playlist_empty_tracks_title: "В плейлисте пока нет треков";
+    in-out property <string> playlist_empty_tracks_hint: "Нажмите + на любом треке в медиатеке, чтобы добавить его сюда.";
+    in-out property <string> playlist_unavailable_badge: "Недоступен";
+    in-out property <string> playlist_move_up: "Переместить вверх";
+    in-out property <string> playlist_move_down: "Переместить вниз";
+    in-out property <string> playlist_remove_track: "Убрать из плейлиста";
+    in-out property <string> playlist_create_title: "Создать плейлист";
+    in-out property <string> playlist_rename_title: "Переименовать плейлист";
+    in-out property <string> playlist_name_placeholder: "Название плейлиста";
+    in-out property <string> playlist_desc_placeholder: "Описание (необязательно)";
+    in-out property <string> playlist_delete_title: "Удалить плейлист?";
+    in-out property <string> playlist_delete_confirm: "Плейлист и его обложка будут удалены на всех синхронизированных устройствах. Сами аудиофайлы не затрагиваются.";
+    in-out property <string> playlist_add_popup_title: "Добавить в плейлист";
+    in-out property <string> playlist_quick_create_placeholder: "Новый плейлист...";
+    in-out property <string> playlist_quick_create_btn: "Создать и добавить";
+    in-out property <string> playlist_cover_crop_title: "Обложка плейлиста";
+    in-out property <string> playlist_choose_image_btn: "Выбрать изображение...";
+    in-out property <string> playlist_crop_pos_x: "Смещение X";
+    in-out property <string> playlist_crop_pos_y: "Смещение Y";
+    in-out property <string> playlist_crop_zoom: "Масштаб";
+    in-out property <string> playlist_crop_upload_btn: "Сохранить обложку";
+
+    // Dialogs
+    in-out property <string> dialog_close_label: "Закрыть окно";
+    in-out property <string> dialog_connect_title: "Подключение к серверу Harmonia";
+    in-out property <string> dialog_connect_desc: "Введите адрес сервера Harmonia и токен доступа. Токены надёжно хранятся в системном хранилище ключей.";
+    in-out property <string> dialog_connect_server_url: "Адрес сервера";
+    in-out property <string> dialog_connect_api_token: "Токен API";
+    in-out property <string> dialog_connect_token_placeholder: "Оставьте пустым для сохранённого токена";
+    in-out property <string> dialog_cancel: "Отмена";
+    in-out property <string> dialog_connect_btn: "Подключить";
+    in-out property <string> dialog_rename_title: "Переименовать устройство";
+    in-out property <string> dialog_rename_placeholder: "Название устройства";
+    in-out property <string> dialog_save: "Сохранить";
+    in-out property <string> dialog_meta_title: "Редактирование метаданных трека";
+    in-out property <string> dialog_meta_track_title: "Название трека";
+    in-out property <string> dialog_meta_artists: "Исполнители (через запятую или «;»)";
+    in-out property <string> dialog_meta_artists_placeholder: "Например: Исполнитель 1, Исполнитель 2";
+    in-out property <string> dialog_meta_album: "Альбом";
+    in-out property <string> dialog_meta_year: "Год релиза";
+    in-out property <string> dialog_meta_genre: "Жанр";
+    in-out property <string> dialog_meta_save_db: "Сохранить только в библиотеке";
+    in-out property <string> dialog_meta_write_file_step: "Записать в теги файла...";
+    in-out property <string> dialog_meta_confirm_prompt: "Записать изменения напрямую в аудиофайл на сервере? Перед записью будет создана резервная копия оригинала.";
+    in-out property <string> dialog_meta_confirm_write_btn: "Подтвердить запись в файл";
+    in-out property <string> dialog_meta_saving: "Сохранение...";
+    in-out property <string> dialog_meta_back: "Назад";
+}

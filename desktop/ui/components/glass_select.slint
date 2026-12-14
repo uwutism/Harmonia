@@ -1,0 +1,207 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { LanguageOption } from "../types.slint";
+import { GlassSpecularRim } from "glass_panel.slint";
+import { IconChevronDown, IconCheck } from "icons.slint";
+
+export component GlassSelect inherits VerticalLayout {
+    in property <[LanguageOption]> options: [];
+    in property <string> current-code: "";
+    in property <string> placeholder: "";
+    in property <length> control-width: 240px;
+
+    callback selected(string);
+
+    property <bool> dropdown-open: false;
+    property <string> current-label: {
+        root.placeholder
+    };
+
+    spacing: root.dropdown-open ? 6px : 0px;
+    width: root.control-width;
+    animate spacing { duration: HarmoniaTheme.dur-popover; easing: ease-out; }
+
+    // Resolve active label cleanly from the options list
+    pure function resolve-current-label(opts: [LanguageOption], code: string, fallback: string) -> string {
+        if opts.length > 0 && opts[0].code == code {
+            return opts[0].label;
+        }
+        if opts.length > 1 && opts[1].code == code {
+            return opts[1].label;
+        }
+        if opts.length > 2 && opts[2].code == code {
+            return opts[2].label;
+        }
+        if opts.length > 3 && opts[3].code == code {
+            return opts[3].label;
+        }
+        if opts.length > 0 {
+            return opts[0].label;
+        }
+        fallback
+    }
+
+    trigger := Rectangle {
+        height: 36px;
+        border-radius: HarmoniaTheme.radius-input;
+        background: root.dropdown-open
+            ? HarmoniaTheme.glass-elevated
+            : (trig-touch.has-hover || trig-key.has-focus ? HarmoniaTheme.glass-hover : HarmoniaTheme.glass-input-bg);
+        border-width: trig-key.has-focus ? 1.5px : 1px;
+        border-color: (root.dropdown-open || trig-key.has-focus)
+            ? HarmoniaTheme.accent-focus
+            : (trig-touch.has-hover ? HarmoniaTheme.accent-border : HarmoniaTheme.border-standard);
+        inner-shadow-offset-y: 1px;
+        inner-shadow-blur: 6px;
+        inner-shadow-color: HarmoniaTheme.inner-shadow-recessed;
+        accessible-role: button;
+        accessible-label: resolve-current-label(root.options, root.current-code, root.placeholder);
+
+        animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+        animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+        trig-key := FocusScope {
+            width: 100%;
+            height: 100%;
+            key-pressed(ev) => {
+                if ev.text == Key.Return || ev.text == " " {
+                    root.dropdown-open = !root.dropdown-open;
+                    return accept;
+                }
+                if ev.text == Key.Escape && root.dropdown-open {
+                    root.dropdown-open = false;
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        trig-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                trig-key.focus();
+                root.dropdown-open = !root.dropdown-open;
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: resolve-current-label(root.options, root.current-code, root.placeholder);
+                font-size: HarmoniaTheme.font-body;
+                font-weight: 500;
+                color: HarmoniaTheme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                width: 16px;
+                IconChevronDown {
+                    x: 1px;
+                    y: (parent.height - 14px) / 2;
+                    icon-color: root.dropdown-open ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-secondary;
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        visible: self.opacity > 0.01;
+        opacity: root.dropdown-open ? 1.0 : 0.0;
+        height: root.dropdown-open ? opt-col.preferred-height : 0px;
+        border-radius: HarmoniaTheme.radius-card;
+        background: HarmoniaTheme.glass-popover-bg;
+        backdrop-blur: HarmoniaTheme.blur-floating;
+        inner-shadow-offset-y: 1px;
+        inner-shadow-blur: 10px;
+        inner-shadow-color: HarmoniaTheme.inner-shadow-floating;
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: HarmoniaTheme.shadow-modal;
+        clip: true;
+
+        animate opacity { duration: HarmoniaTheme.dur-popover; easing: ease-out; }
+        animate height { duration: HarmoniaTheme.dur-popover; easing: ease-out; }
+
+        GlassSpecularRim {
+            width: 100%;
+            height: 100%;
+            tier: "floating";
+            radius: HarmoniaTheme.radius-card;
+            show-sheen: true;
+        }
+
+        opt-col := VerticalLayout {
+            padding: 5px;
+            spacing: 2px;
+
+            for opt in root.options: Rectangle {
+                height: 34px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: opt.code == root.current-code
+                    ? HarmoniaTheme.accent-subtle-bg
+                    : (opt-touch.has-hover || opt-key.has-focus ? HarmoniaTheme.glass-hover : transparent);
+                border-width: opt-key.has-focus ? 1px : 0px;
+                border-color: HarmoniaTheme.accent-focus;
+                accessible-role: button;
+                accessible-label: opt.label;
+
+                opt-key := FocusScope {
+                    width: 100%;
+                    height: 100%;
+                    key-pressed(ev) => {
+                        if ev.text == Key.Return || ev.text == " " {
+                            root.dropdown-open = false;
+                            root.selected(opt.code);
+                            return accept;
+                        }
+                        if ev.text == Key.Escape {
+                            root.dropdown-open = false;
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                opt-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.dropdown-open = false;
+                        root.selected(opt.code);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: opt.label;
+                        font-size: HarmoniaTheme.font-body;
+                        font-weight: opt.code == root.current-code ? 600 : 400;
+                        color: opt.code == root.current-code ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if opt.code == root.current-code: Rectangle {
+                        width: 14px;
+                        IconCheck {
+                            x: 0px;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
+                            icon-color: HarmoniaTheme.accent-primary;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

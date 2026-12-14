@@ -1,0 +1,528 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { PlaylistItem } from "../types.slint";
+import { GlassDialog } from "glass_dialog.slint";
+import { GlassButton } from "glass_button.slint";
+import { GlassInput } from "glass_input.slint";
+import { IconPlaylist, IconPlus, IconCheck } from "icons.slint";
+
+export component GlassCreateRenamePlaylistDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <bool> is-rename: false;
+    in-out property <string> name-input: "";
+    in-out property <string> desc-input: "";
+    in property <string> error-text: "";
+    in property <bool> busy: false;
+
+    callback close();
+    callback submitted();
+
+    GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.open;
+        title: root.is-rename ? HarmoniaStrings.playlist_rename_title : HarmoniaStrings.playlist_create_title;
+        close => { root.close(); }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            GlassInput {
+                text <=> root.name-input;
+                placeholder: HarmoniaStrings.playlist_name_placeholder;
+                accepted => { root.submitted(); }
+            }
+
+            GlassInput {
+                text <=> root.desc-input;
+                placeholder: HarmoniaStrings.playlist_desc_placeholder;
+                accepted => { root.submitted(); }
+            }
+
+            if root.error-text != "": Rectangle {
+                height: err-t.preferred-height + 12px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.status-error-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.status-error-border;
+                err-t := Text {
+                    x: 10px; y: 6px;
+                    width: parent.width - 20px;
+                    text: root.error-text;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.status-error;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    enabled: !root.busy;
+                    clicked => { root.close(); }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.dialog_save;
+                    variant: "primary";
+                    enabled: !root.busy && root.name-input != "";
+                    clicked => { root.submitted(); }
+                }
+            }
+        }
+    }
+}
+
+export component GlassDeletePlaylistDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> playlist-name: "";
+    in property <bool> busy: false;
+    callback close();
+    callback confirmed();
+
+    GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.open;
+        title: HarmoniaStrings.playlist_delete_title;
+        close => { root.close(); }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            if root.playlist-name != "": Text {
+                text: root.playlist-name;
+                font-size: HarmoniaTheme.font-body;
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                wrap: word-wrap;
+            }
+            Text {
+                text: HarmoniaStrings.playlist_delete_confirm;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-secondary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    enabled: !root.busy;
+                    clicked => { root.close(); }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.playlist_delete_btn;
+                    variant: "danger";
+                    enabled: !root.busy;
+                    clicked => { root.confirmed(); }
+                }
+            }
+        }
+    }
+}
+
+export component GlassAddToPlaylistDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> track-title: "";
+    in property <string> track-artist: "";
+    in property <[PlaylistItem]> playlists: [];
+    in-out property <string> quick-name: "";
+    in property <string> feedback-text: "";
+    in property <bool> feedback-is-error: false;
+    in property <bool> busy: false;
+
+    callback close();
+    callback select-playlist(string);
+    callback create-and-add(string);
+
+    GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.open;
+        dialog-width: 440px;
+        title: HarmoniaStrings.playlist_add_popup_title;
+        close => { root.close(); }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            if root.track-title != "": VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: root.track-title;
+                    font-size: HarmoniaTheme.font-body;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                    overflow: elide;
+                }
+                if root.track-artist != "": Text {
+                    text: root.track-artist;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-secondary;
+                    overflow: elide;
+                }
+            }
+
+            // Quick Create + Add Inline
+            HorizontalLayout {
+                spacing: HarmoniaTheme.space-sm;
+                GlassInput {
+                    horizontal-stretch: 1;
+                    text <=> root.quick-name;
+                    placeholder: HarmoniaStrings.playlist_quick_create_placeholder;
+                    control-height: 34px;
+                    accepted(v) => { root.create-and-add(v); }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.playlist_quick_create_btn;
+                    variant: "primary";
+                    compact: true;
+                    enabled: !root.busy && root.quick-name != "";
+                    clicked => { root.create-and-add(root.quick-name); }
+                }
+            }
+
+            if root.feedback-text != "": Rectangle {
+                height: fb-lbl.preferred-height + 12px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: root.feedback-is-error ? HarmoniaTheme.status-error-bg : HarmoniaTheme.accent-subtle-bg;
+                border-width: 1px;
+                border-color: root.feedback-is-error ? HarmoniaTheme.status-error-border : HarmoniaTheme.accent-border;
+                fb-lbl := Text {
+                    x: 10px; y: 6px;
+                    width: parent.width - 20px;
+                    text: root.feedback-text;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: root.feedback-is-error ? HarmoniaTheme.status-error : HarmoniaTheme.accent-bright;
+                    wrap: word-wrap;
+                }
+            }
+
+            ScrollView {
+                height: min(240px, max(90px, root.playlists.length * 48px));
+
+                VerticalLayout {
+                    spacing: 4px;
+
+                    if root.playlists.length == 0: Text {
+                        text: HarmoniaStrings.playlists_empty_title;
+                        font-size: HarmoniaTheme.font-meta;
+                        color: HarmoniaTheme.text-muted;
+                        horizontal-alignment: center;
+                    }
+
+                    for pl in root.playlists: Rectangle {
+                        height: 44px;
+                        border-radius: HarmoniaTheme.radius-control;
+                        background: pl-touch.has-hover ? HarmoniaTheme.glass-hover : HarmoniaTheme.glass-subtle;
+                        inner-shadow-offset-y: pl-touch.has-hover ? 1px : 0px;
+                        inner-shadow-blur: pl-touch.has-hover ? 6px : 0px;
+                        inner-shadow-color: pl-touch.has-hover ? HarmoniaTheme.inner-shadow-card : transparent;
+                        animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                        accessible-role: button;
+                        accessible-label: pl.name;
+
+                        pl-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            enabled: !root.busy;
+                            clicked => { root.select-playlist(pl.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            alignment: stretch;
+
+                            Rectangle {
+                                y: (parent.height - 28px) / 2;
+                                width: 28px; height: 28px;
+                                border-radius: 6px;
+                                background: HarmoniaTheme.bg-stage;
+                                clip: true;
+                                if pl.has_artwork: Image { width: 100%; height: 100%; source: pl.artwork; image-fit: cover; }
+                                if !pl.has_artwork: IconPlaylist {
+                                    x: (parent.width - 14px) / 2;
+                                    y: (parent.height - 14px) / 2;
+                                    width: 14px; height: 14px;
+                                    icon-color: HarmoniaTheme.accent-primary;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: pl.name;
+                                font-size: HarmoniaTheme.font-body;
+                                font-weight: 500;
+                                color: HarmoniaTheme.text-primary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: pl.track_count_label;
+                                font-size: HarmoniaTheme.font-meta;
+                                color: HarmoniaTheme.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}
+
+export component GlassPlaylistCropDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> playlist-name: "";
+    in property <image> source-image;
+    in property <image> preview-image;
+    in property <bool> has-image: false;
+    in property <float> crop-x: 0.5;
+    in property <float> crop-y: 0.5;
+    in property <float> crop-scale: 1.0;
+    in property <string> error-text: "";
+    in property <bool> busy: false;
+
+    callback close();
+    callback pick-image();
+    callback crop-changed(float, float, float);
+    callback upload();
+
+    GlassDialog {
+        width: 100%;
+        height: 100%;
+        open: root.open;
+        dialog-width: 560px;
+        title: HarmoniaStrings.playlist_cover_crop_title;
+        close => { root.close(); }
+
+        VerticalLayout {
+            spacing: HarmoniaTheme.space-md;
+
+            HorizontalLayout {
+                spacing: HarmoniaTheme.space-md;
+                alignment: space-between;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.playlist-name;
+                    font-size: HarmoniaTheme.font-body;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                GlassButton {
+                    text: HarmoniaStrings.playlist_choose_image_btn;
+                    variant: "secondary";
+                    compact: true;
+                    enabled: !root.busy;
+                    clicked => { root.pick-image(); }
+                }
+            }
+
+            if root.has-image: HorizontalLayout {
+                spacing: HarmoniaTheme.space-lg;
+                alignment: center;
+
+                // Source frame with interactive crop crosshair drag
+                src-box := Rectangle {
+                    width: 200px;
+                    height: 200px;
+                    border-radius: HarmoniaTheme.radius-input;
+                    background: HarmoniaTheme.bg-stage;
+                    border-width: 1px;
+                    border-color: HarmoniaTheme.border-highlight;
+                    clip: true;
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.source-image;
+                        image-fit: contain;
+                    }
+
+                    // Crop rectangle visual indicator
+                    Rectangle {
+                        property <length> box-sz: clamp(root.crop-scale, 0.15, 1.0) * 180px;
+                        x: clamp(root.crop-x * (parent.width - self.width), 0px, max(0px, parent.width - self.width));
+                        y: clamp(root.crop-y * (parent.height - self.height), 0px, max(0px, parent.height - self.height));
+                        width: self.box-sz;
+                        height: self.box-sz;
+                        border-width: 2px;
+                        border-color: HarmoniaTheme.accent-bright;
+                        background: HarmoniaTheme.accent-hover-bg;
+                    }
+
+                    crop-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down || ev.kind == PointerEventKind.move) && self.pressed && src-box.width > 0px {
+                                root.crop-changed(
+                                    clamp(self.mouse-x / src-box.width, 0.0, 1.0),
+                                    clamp(self.mouse-y / src-box.height, 0.0, 1.0),
+                                    root.crop-scale
+                                );
+                            }
+                        }
+                        moved => {
+                            if self.pressed && src-box.width > 0px {
+                                root.crop-changed(
+                                    clamp(self.mouse-x / src-box.width, 0.0, 1.0),
+                                    clamp(self.mouse-y / src-box.height, 0.0, 1.0),
+                                    root.crop-scale
+                                );
+                            }
+                        }
+                    }
+                }
+
+                // Live Final Square 1:1 Result Preview
+                VerticalLayout {
+                    spacing: HarmoniaTheme.space-sm;
+                    alignment: center;
+                    Rectangle {
+                        width: 168px;
+                        height: 168px;
+                        border-radius: HarmoniaTheme.radius-card;
+                        background: HarmoniaTheme.bg-stage;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.accent-border;
+                        clip: true;
+
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.preview-image;
+                            image-fit: cover;
+                        }
+                    }
+                    // Precision Offset / Scale Slider Bars
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { width: 72px; text: HarmoniaStrings.playlist_crop_pos_x; font-size: 11px; color: HarmoniaTheme.text-secondary; vertical-alignment: center; }
+                        x-bar := Rectangle {
+                            horizontal-stretch: 1; height: 14px; border-radius: 7px;
+                            background: HarmoniaTheme.surface-elevated;
+                            Rectangle {
+                                x: clamp(root.crop-x * (x-bar.width - 12px), 0px, max(0px, x-bar.width - 12px));
+                                y: 1px; width: 12px; height: 12px; border-radius: 6px;
+                                background: HarmoniaTheme.accent-bright;
+                            }
+                            TouchArea {
+                                pointer-event(ev) => {
+                                    if ev.kind == PointerEventKind.down && x-bar.width > 0px {
+                                        root.crop-changed(clamp(self.mouse-x / x-bar.width, 0.0, 1.0), root.crop-y, root.crop-scale);
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed && x-bar.width > 0px {
+                                        root.crop-changed(clamp(self.mouse-x / x-bar.width, 0.0, 1.0), root.crop-y, root.crop-scale);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { width: 72px; text: HarmoniaStrings.playlist_crop_pos_y; font-size: 11px; color: HarmoniaTheme.text-secondary; vertical-alignment: center; }
+                        y-bar := Rectangle {
+                            horizontal-stretch: 1; height: 14px; border-radius: 7px;
+                            background: HarmoniaTheme.surface-elevated;
+                            Rectangle {
+                                x: clamp(root.crop-y * (y-bar.width - 12px), 0px, max(0px, y-bar.width - 12px));
+                                y: 1px; width: 12px; height: 12px; border-radius: 6px;
+                                background: HarmoniaTheme.accent-bright;
+                            }
+                            TouchArea {
+                                pointer-event(ev) => {
+                                    if ev.kind == PointerEventKind.down && y-bar.width > 0px {
+                                        root.crop-changed(root.crop-x, clamp(self.mouse-x / y-bar.width, 0.0, 1.0), root.crop-scale);
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed && y-bar.width > 0px {
+                                        root.crop-changed(root.crop-x, clamp(self.mouse-x / y-bar.width, 0.0, 1.0), root.crop-scale);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { width: 72px; text: HarmoniaStrings.playlist_crop_zoom; font-size: 11px; color: HarmoniaTheme.text-secondary; vertical-alignment: center; }
+                        z-bar := Rectangle {
+                            horizontal-stretch: 1; height: 14px; border-radius: 7px;
+                            background: HarmoniaTheme.surface-elevated;
+                            Rectangle {
+                                property <float> ratio: (clamp(root.crop-scale, 0.15, 1.0) - 0.15) / 0.85;
+                                x: clamp(self.ratio * (z-bar.width - 12px), 0px, max(0px, z-bar.width - 12px));
+                                y: 1px; width: 12px; height: 12px; border-radius: 6px;
+                                background: HarmoniaTheme.accent-primary;
+                            }
+                            TouchArea {
+                                pointer-event(ev) => {
+                                    if ev.kind == PointerEventKind.down && z-bar.width > 0px {
+                                        root.crop-changed(root.crop-x, root.crop-y, 0.15 + 0.85 * clamp(self.mouse-x / z-bar.width, 0.0, 1.0));
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed && z-bar.width > 0px {
+                                        root.crop-changed(root.crop-x, root.crop-y, 0.15 + 0.85 * clamp(self.mouse-x / z-bar.width, 0.0, 1.0));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.error-text != "": Rectangle {
+                height: crop-err.preferred-height + 12px;
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.status-error-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.status-error-border;
+                crop-err := Text {
+                    x: 10px; y: 6px;
+                    width: parent.width - 20px;
+                    text: root.error-text;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.status-error;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: HarmoniaTheme.space-sm;
+                GlassButton {
+                    text: HarmoniaStrings.dialog_cancel;
+                    variant: "ghost";
+                    enabled: !root.busy;
+                    clicked => { root.close(); }
+                }
+                GlassButton {
+                    text: HarmoniaStrings.playlist_crop_upload_btn;
+                    variant: "primary";
+                    enabled: !root.busy && root.has-image;
+                    clicked => { root.upload(); }
+                }
+            }
+        }
+    }
+}

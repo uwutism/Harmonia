@@ -1,0 +1,103 @@
+import { HarmoniaTheme } from "../theme.slint";
+
+// Directional Liquid Glass edge catchlight and subtle diagonal surface sheen.
+// Replaces flat 1px gray borders with luminous tonal edge cues.
+export component MobileGlassRim inherits Rectangle {
+    in property <string> tier: "card"; // "card" | "floating" | "modal"
+    in property <length> radius: HarmoniaTheme.radius-md;
+    in property <bool> accent: false;
+    in property <bool> active: false;
+    in property <bool> show-sheen: true;
+
+    private property <color> top-edge: root.tier == "modal"
+        ? HarmoniaTheme.glass-rim-modal
+        : (root.tier == "floating" ? HarmoniaTheme.border-highlight : HarmoniaTheme.glass-rim-top);
+    private property <color> mid-edge: root.accent
+        ? HarmoniaTheme.accent-border
+        : (root.active || root.tier != "card" ? HarmoniaTheme.glass-rim-accent : HarmoniaTheme.border-standard);
+    private property <color> sheen-col: root.tier == "card"
+        ? HarmoniaTheme.glass-sheen-card
+        : HarmoniaTheme.glass-sheen-floating;
+
+    border-radius: root.radius;
+    border-width: 1px;
+    border-color: HarmoniaTheme.material-mode == "crisp"
+        ? (root.accent
+            ? HarmoniaTheme.accent-border
+            : (root.active ? HarmoniaTheme.border-highlight : HarmoniaTheme.border-standard))
+        : (root.accent
+            ? @linear-gradient(155deg, HarmoniaTheme.accent-border 0%, HarmoniaTheme.glass-rim-accent 48%, HarmoniaTheme.glass-rim-tail 100%)
+            : @linear-gradient(155deg, root.top-edge 0%, root.mid-edge 36%, HarmoniaTheme.glass-rim-tail 76%, HarmoniaTheme.border-subtle 100%));
+    background: (root.show-sheen && HarmoniaTheme.material-mode != "crisp")
+        ? @linear-gradient(148deg, root.sheen-col 0%, #00000000 52%)
+        : transparent;
+}
+
+// Unified mobile Liquid Glass surface tiers:
+//   "base"     -> translucent stage canvas anchor, zero blur/shadow
+//   "card"     -> tonal glass card with catchlight + directional rim, ZERO blur for 60-120Hz scrolling
+//   "elevated" -> brighter tonal surface with soft shadow, ZERO blur
+//   "floating" -> GPU backdrop-blur + catchlight + drop-shadow + floating rim (MiniPlayer / TopAppBar / Nav)
+//   "modal"    -> elevated backdrop-blur modal/sheet surface with strong depth & catchlight
+export component MobileGlassSurface inherits Rectangle {
+    in property <string> level: "card";
+    in property <length> corner-radius: HarmoniaTheme.radius-md;
+    in property <bool> accent: false;
+    in property <bool> active: false;
+    in property <bool> enable-blur: false;
+    in property <bool> enable-shadow: false;
+    in property <bool> show-sheen: true;
+
+    border-radius: root.corner-radius;
+    clip: true;
+
+    background: root.level == "base"
+        ? HarmoniaTheme.bg-stage
+        : root.level == "modal"
+            ? HarmoniaTheme.glass-dialog-bg
+            : root.level == "floating"
+                ? HarmoniaTheme.glass-miniplayer-bg
+                : root.level == "elevated"
+                    ? (root.active ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-elevated)
+                    : (root.accent
+                        ? HarmoniaTheme.accent-subtle-bg
+                        : (root.active ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg));
+
+    backdrop-blur: root.level == "modal"
+        ? HarmoniaTheme.blur-modal
+        : ((root.enable-blur || root.level == "floating") ? HarmoniaTheme.blur-floating : 0px);
+
+    inner-shadow-offset-y: root.level == "base" ? 0px : 1px;
+    inner-shadow-blur: root.level == "modal"
+        ? 14px
+        : (root.level == "floating" ? 10px : (root.level == "base" ? 0px : 7px));
+    inner-shadow-color: root.level == "base"
+        ? transparent
+        : (root.level == "modal"
+            ? HarmoniaTheme.inner-shadow-modal
+            : (root.level == "floating" ? HarmoniaTheme.inner-shadow-floating : HarmoniaTheme.inner-shadow-card));
+
+    drop-shadow-blur: root.level == "modal"
+        ? 28px
+        : ((root.enable-shadow || root.level == "floating") ? 18px : (root.level == "elevated" ? 10px : 0px));
+    drop-shadow-offset-y: root.level == "modal"
+        ? 10px
+        : ((root.enable-shadow || root.level == "floating") ? 6px : (root.level == "elevated" ? 3px : 0px));
+    drop-shadow-color: root.level == "modal" ? HarmoniaTheme.shadow-modal : HarmoniaTheme.shadow-floating;
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+
+    if root.level != "base": MobileGlassRim {
+        width: 100%;
+        height: 100%;
+        tier: root.level == "modal"
+            ? "modal"
+            : (root.level == "floating" ? "floating" : "card");
+        radius: root.corner-radius;
+        accent: root.accent;
+        active: root.active;
+        show-sheen: root.show-sheen;
+    }
+
+    @children
+}

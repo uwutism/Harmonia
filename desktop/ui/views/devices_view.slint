@@ -1,0 +1,751 @@
+import { ScrollView } from "std-widgets.slint";
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { DeviceItem, PendingRequestItem } from "../types.slint";
+import { GlassPanel } from "../components/glass_panel.slint";
+import { GlassButton, GlassIconButton } from "../components/glass_button.slint";
+import { GlassInput } from "../components/glass_input.slint";
+import { IconQr, IconRefresh, IconDevices, IconCheck, IconClose, IconTrash, IconCopy } from "../components/icons.slint";
+
+component PairingPanelBody inherits VerticalLayout {
+    in property <bool> connected;
+    in property <image> qr-image;
+    in property <length> qr-size: 324px;
+    in property <bool> show-qr;
+    in property <string> pairing-status;
+    in-out property <string> pairing-server-url;
+    in property <string> pairing-qr-warning;
+    in property <string> approval-device-id;
+    in property <string> approval-capability;
+    in property <string> approval-countdown;
+    in property <bool> approval-expiring-soon;
+    in property <bool> approval-copied;
+    in property <[PendingRequestItem]> pending-requests;
+    callback start-pairing();
+    callback pairing-url-edited(string);
+    callback copy-capability();
+    callback dismiss-capability();
+    callback approve-request(string);
+    callback reject-request(string);
+
+    padding: HarmoniaTheme.space-lg;
+    spacing: HarmoniaTheme.space-md;
+    alignment: start;
+
+    HorizontalLayout {
+        alignment: space-between;
+        spacing: HarmoniaTheme.space-md;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: HarmoniaStrings.devices_pair_title;
+                font-size: HarmoniaTheme.font-section;
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: HarmoniaStrings.devices_pair_desc;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+
+        GlassButton {
+            text: root.show-qr ? HarmoniaStrings.devices_regenerate_qr : HarmoniaStrings.devices_start_pairing;
+            variant: "primary";
+            enabled: root.connected;
+            clicked => { root.start-pairing(); }
+            Rectangle {
+                width: 14px;
+                IconQr {
+                    x: 0px;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    icon-color: root.connected ? HarmoniaTheme.text-on-accent : HarmoniaTheme.text-disabled;
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: HarmoniaStrings.devices_pairing_url_label;
+            font-size: HarmoniaTheme.font-meta;
+            font-weight: 500;
+            color: HarmoniaTheme.text-secondary;
+            wrap: word-wrap;
+        }
+        GlassInput {
+            text <=> root.pairing-server-url;
+            placeholder: HarmoniaStrings.devices_pairing_url_placeholder;
+            edited(val) => { root.pairing-url-edited(val); }
+            accepted(val) => {
+                root.pairing-url-edited(val);
+                if root.connected { root.start-pairing(); }
+            }
+            cleared => { root.pairing-url-edited(""); }
+        }
+    }
+
+    if root.pairing-qr-warning != "": Rectangle {
+        border-radius: HarmoniaTheme.radius-control;
+        background: HarmoniaTheme.status-warning-bg;
+        border-width: 1px;
+        border-color: HarmoniaTheme.status-warning;
+        height: warn-text.preferred-height + 16px;
+
+        warn-text := Text {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            text: root.pairing-qr-warning;
+            font-size: HarmoniaTheme.font-meta;
+            color: HarmoniaTheme.status-warning;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.approval-capability != "": Rectangle {
+        border-radius: HarmoniaTheme.radius-input;
+        background: HarmoniaTheme.surface-elevated;
+        border-width: 1px;
+        border-color: HarmoniaTheme.accent-border;
+        height: cap-col.preferred-height;
+
+        cap-col := VerticalLayout {
+            padding: HarmoniaTheme.space-md;
+            spacing: 8px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: HarmoniaStrings.devices_capability_title;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: HarmoniaTheme.accent-bright;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                GlassButton {
+                    text: HarmoniaStrings.devices_capability_dismiss;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.dismiss-capability(); }
+                }
+            }
+
+            if root.approval-countdown != "": Text {
+                text: root.approval-countdown;
+                font-size: HarmoniaTheme.font-meta;
+                font-weight: 500;
+                color: root.approval-expiring-soon ? HarmoniaTheme.status-warning : HarmoniaTheme.accent-primary;
+                wrap: word-wrap;
+            }
+
+            if root.approval-device-id != "": Text {
+                text: HarmoniaStrings.devices_capability_device_prefix + root.approval-device-id;
+                font-size: HarmoniaTheme.font-micro;
+                color: HarmoniaTheme.text-secondary;
+                overflow: elide;
+            }
+
+            Text {
+                text: HarmoniaStrings.devices_capability_hint;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                border-radius: HarmoniaTheme.radius-control;
+                background: HarmoniaTheme.glass-input-bg;
+                inner-shadow-offset-y: 1px;
+                inner-shadow-blur: 5px;
+                inner-shadow-color: HarmoniaTheme.inner-shadow-recessed;
+                height: cap-input.preferred-height + 16px;
+
+                cap-input := TextInput {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    text: root.approval-capability;
+                    read-only: true;
+                    single-line: false;
+                    wrap: char-wrap;
+                    font-size: 12px;
+                    font-family: "Consolas";
+                    color: HarmoniaTheme.text-primary;
+                    selection-background-color: HarmoniaTheme.accent-subtle-bg;
+                    selection-foreground-color: HarmoniaTheme.accent-highlight;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                GlassButton {
+                    text: root.approval-copied ? HarmoniaStrings.devices_capability_copied : HarmoniaStrings.devices_capability_copy;
+                    variant: "primary";
+                    compact: true;
+                    clicked => { root.copy-capability(); }
+                    Rectangle {
+                        width: 14px;
+                        IconCopy {
+                            x: 0px;
+                            y: (parent.height - 14px) / 2;
+                            icon-color: HarmoniaTheme.text-on-accent;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.show-qr: HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            property <length> resolved-qr-size: max(324px, root.qr-size);
+            width: resolved-qr-size + HarmoniaTheme.space-lg * 2;
+            height: resolved-qr-size + HarmoniaTheme.space-lg * 2;
+            border-radius: HarmoniaTheme.radius-input;
+            background: HarmoniaTheme.qr-quiet-bg;
+            border-width: 1.5px;
+            border-color: HarmoniaTheme.accent-border;
+
+            Image {
+                x: HarmoniaTheme.space-lg;
+                y: HarmoniaTheme.space-lg;
+                width: resolved-qr-size;
+                height: resolved-qr-size;
+                source: root.qr-image;
+                image-fit: contain;
+                image-rendering: pixelated;
+            }
+        }
+    }
+
+    if !root.show-qr: VerticalLayout {
+        padding-top: HarmoniaTheme.space-xl;
+        padding-bottom: HarmoniaTheme.space-xl;
+        spacing: 8px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            IconQr {
+                width: 26px;
+                height: 26px;
+                icon-color: HarmoniaTheme.text-muted;
+            }
+        }
+        Text {
+            text: root.connected
+                ? HarmoniaStrings.devices_qr_connected_hint
+                : HarmoniaStrings.devices_qr_disconnected_hint;
+            font-size: HarmoniaTheme.font-meta;
+            color: HarmoniaTheme.text-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.pairing-status != "": Text {
+        text: root.pairing-status;
+        font-size: HarmoniaTheme.font-meta;
+        color: HarmoniaTheme.text-secondary;
+        wrap: word-wrap;
+    }
+
+    if root.pending-requests.length > 0: VerticalLayout {
+        spacing: 8px;
+
+        Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+        Text {
+            text: HarmoniaStrings.devices_pending_title;
+            font-size: HarmoniaTheme.font-meta;
+            font-weight: 600;
+            color: HarmoniaTheme.accent-bright;
+        }
+
+        for req in root.pending-requests: Rectangle {
+            height: 54px;
+            border-radius: HarmoniaTheme.radius-control;
+            background: HarmoniaTheme.glass-elevated;
+            border-width: 1px;
+            border-color: HarmoniaTheme.accent-border;
+            inner-shadow-offset-y: 1px;
+            inner-shadow-blur: 6px;
+            inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: req.device_name;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: HarmoniaTheme.text-primary;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: req.device_type + " · " + req.created_at;
+                        font-size: 11px;
+                        color: HarmoniaTheme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+
+                GlassIconButton {
+                    y: (parent.height - 32px) / 2;
+                    size: 32px;
+                    circular: true;
+                    solid-accent: true;
+                    label: HarmoniaStrings.devices_approve_label;
+                    clicked => { root.approve-request(req.id); }
+                    IconCheck {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: HarmoniaTheme.text-on-accent;
+                    }
+                }
+
+                GlassIconButton {
+                    y: (parent.height - 32px) / 2;
+                    size: 32px;
+                    circular: true;
+                    label: HarmoniaStrings.devices_reject_label;
+                    clicked => { root.reject-request(req.id); }
+                    IconClose {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: HarmoniaTheme.status-error;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component AuthorizedPanelBody inherits VerticalLayout {
+    in property <bool> connected;
+    in property <[DeviceItem]> devices;
+    in property <string> devices-subtitle;
+    in property <int> revoked-count: 0;
+    in property <string> devices-error: "";
+    in property <bool> devices-busy: false;
+    callback refresh-devices();
+    callback revoke-device(string);
+    callback rename-device-requested(string, string);
+    callback delete-revoked-device-requested(string, string);
+    callback delete-all-revoked-requested();
+
+    padding: HarmoniaTheme.space-lg;
+    spacing: HarmoniaTheme.space-md;
+    alignment: start;
+
+    HorizontalLayout {
+        alignment: space-between;
+        spacing: HarmoniaTheme.space-md;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: HarmoniaStrings.devices_authorized_title;
+                font-size: HarmoniaTheme.font-section;
+                font-weight: 600;
+                color: HarmoniaTheme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: root.devices-subtitle;
+                font-size: HarmoniaTheme.font-meta;
+                color: HarmoniaTheme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            if root.revoked-count > 0: GlassButton {
+                text: HarmoniaStrings.devices_delete_all_revoked + " (" + root.revoked-count + ")";
+                variant: "danger";
+                compact: true;
+                enabled: root.connected && !root.devices-busy;
+                clicked => { root.delete-all-revoked-requested(); }
+                Rectangle {
+                    width: 14px;
+                    IconTrash {
+                        x: 0px;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: (root.connected && !root.devices-busy) ? HarmoniaTheme.status-error : HarmoniaTheme.text-disabled;
+                    }
+                }
+            }
+
+            dev-refresh-btn := GlassButton {
+                text: HarmoniaStrings.devices_refresh;
+                variant: "secondary";
+                compact: true;
+                enabled: root.connected;
+                clicked => { root.refresh-devices(); }
+                Rectangle {
+                    width: 14px;
+                    IconRefresh {
+                        x: 0px;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: !root.connected
+                            ? HarmoniaTheme.text-disabled
+                            : (dev-refresh-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.accent-bright);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.devices-error != "": Rectangle {
+        border-radius: HarmoniaTheme.radius-control;
+        background: HarmoniaTheme.status-error-bg;
+        border-width: 1px;
+        border-color: HarmoniaTheme.status-error-border;
+        height: dev-err-txt.preferred-height + 14px;
+        dev-err-txt := Text {
+            x: 12px;
+            width: parent.width - 24px;
+            text: root.devices-error;
+            font-size: HarmoniaTheme.font-meta;
+            color: HarmoniaTheme.status-error;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle { height: 1px; background: HarmoniaTheme.border-subtle; }
+
+    if root.devices.length == 0: VerticalLayout {
+        padding-top: HarmoniaTheme.space-xl;
+        padding-bottom: HarmoniaTheme.space-xl;
+        spacing: 8px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            IconDevices {
+                width: 26px;
+                height: 26px;
+                icon-color: HarmoniaTheme.text-muted;
+            }
+        }
+        Text {
+            text: HarmoniaStrings.devices_empty_title;
+            font-size: HarmoniaTheme.font-meta;
+            color: HarmoniaTheme.text-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.devices.length > 0: VerticalLayout {
+        spacing: 4px;
+
+        for dev in root.devices: Rectangle {
+            height: 58px;
+            border-radius: HarmoniaTheme.radius-control;
+            background: dev.is_revoked ? HarmoniaTheme.glass-subtle : HarmoniaTheme.glass-elevated;
+            border-width: dev.is_revoked ? 1px : 0px;
+            border-color: HarmoniaTheme.status-error-border;
+            inner-shadow-offset-y: 1px;
+            inner-shadow-blur: 6px;
+            inner-shadow-color: HarmoniaTheme.inner-shadow-card;
+            opacity: dev.is_revoked ? 0.6 : 1.0;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 12px;
+
+                Rectangle {
+                    y: (parent.height - 32px) / 2;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: HarmoniaTheme.radius-control;
+                    background: HarmoniaTheme.surface-card;
+
+                    IconDevices {
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 16px) / 2;
+                        width: 16px;
+                        height: 16px;
+                        icon-color: dev.is_revoked ? HarmoniaTheme.text-disabled : HarmoniaTheme.accent-primary;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: dev.name;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: HarmoniaTheme.text-primary;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            height: 20px;
+                            width: status-lbl.preferred-width + 14px;
+                            border-radius: 10px;
+                            background: dev.is_revoked ? HarmoniaTheme.status-error-bg : HarmoniaTheme.accent-subtle-bg;
+                            border-width: 1px;
+                            border-color: dev.is_revoked ? HarmoniaTheme.status-error-border : HarmoniaTheme.accent-border;
+                            status-lbl := Text {
+                                text: dev.is_revoked ? HarmoniaStrings.devices_status_revoked : HarmoniaStrings.devices_status_active;
+                                font-size: 10.5px;
+                                font-weight: 600;
+                                color: dev.is_revoked ? HarmoniaTheme.status-error : HarmoniaTheme.accent-bright;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Text {
+                        text: dev.device_type + HarmoniaStrings.devices_last_seen_prefix + dev.last_seen;
+                        font-size: 11px;
+                        color: HarmoniaTheme.text-muted;
+                        overflow: elide;
+                    }
+                }
+
+                if !dev.is_revoked: HorizontalLayout {
+                    spacing: 6px;
+                    GlassButton {
+                        y: (parent.height - 30px) / 2;
+                        text: HarmoniaStrings.devices_rename;
+                        variant: "ghost";
+                        compact: true;
+                        clicked => { root.rename-device-requested(dev.id, dev.name); }
+                    }
+                    GlassIconButton {
+                        y: (parent.height - 30px) / 2;
+                        size: 30px;
+                        label: HarmoniaStrings.devices_revoke_label;
+                        clicked => { root.revoke-device(dev.id); }
+                        IconTrash {
+                            x: (parent.width - 14px) / 2;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
+                            icon-color: HarmoniaTheme.status-error;
+                        }
+                    }
+                }
+
+                if dev.is_revoked: GlassIconButton {
+                    y: (parent.height - 30px) / 2;
+                    size: 30px;
+                    enabled: root.connected && !root.devices-busy;
+                    label: HarmoniaStrings.devices_delete_revoked_label;
+                    clicked => { root.delete-revoked-device-requested(dev.id, dev.name); }
+                    IconTrash {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: (root.connected && !root.devices-busy) ? HarmoniaTheme.status-error : HarmoniaTheme.text-disabled;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DevicesView inherits Rectangle {
+    in property <bool> connected: false;
+    in property <image> qr-image;
+    in property <length> qr-size: 324px;
+    in property <bool> show-qr: false;
+    in property <string> pairing-status: "";
+    in-out property <string> pairing-server-url: "";
+    in property <string> pairing-qr-warning: "";
+    in property <string> approval-device-id: "";
+    in property <string> approval-capability: "";
+    in property <string> approval-countdown: "";
+    in property <bool> approval-expiring-soon: false;
+    in property <bool> approval-copied: false;
+    in property <[PendingRequestItem]> pending-requests: [];
+    in property <[DeviceItem]> devices: [];
+    in property <string> devices-subtitle: "";
+    in property <int> revoked-count: 0;
+    in property <string> devices-error: "";
+    in property <bool> devices-busy: false;
+
+    callback start-pairing();
+    callback pairing-url-edited(string);
+    callback copy-capability();
+    callback dismiss-capability();
+    callback refresh-devices();
+    callback approve-request(string);
+    callback reject-request(string);
+    callback revoke-device(string);
+    callback rename-device-requested(string, string);
+    callback delete-revoked-device-requested(string, string);
+    callback delete-all-revoked-requested();
+
+    background: transparent;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        property <bool> two-columns: self.visible-width >= 880px;
+
+        VerticalLayout {
+            width: sv.visible-width;
+            padding-left: HarmoniaTheme.space-xl;
+            padding-right: HarmoniaTheme.space-xl;
+            padding-top: HarmoniaTheme.stage-top-inset;
+            padding-bottom: HarmoniaTheme.player-clearance;
+            spacing: HarmoniaTheme.space-lg;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: HarmoniaStrings.devices_title;
+                    font-size: HarmoniaTheme.font-page-title;
+                    font-weight: 600;
+                    color: HarmoniaTheme.text-primary;
+                }
+                Text {
+                    text: HarmoniaStrings.devices_subtitle_desc;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: HarmoniaTheme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            if sv.two-columns: HorizontalLayout {
+                spacing: HarmoniaTheme.space-lg;
+                alignment: stretch;
+
+                GlassPanel {
+                    level: "card";
+                    width: (sv.visible-width - HarmoniaTheme.space-xl * 2 - HarmoniaTheme.space-lg) / 2;
+                    height: max(300px, p-body.preferred-height);
+                    p-body := PairingPanelBody {
+                        connected: root.connected;
+                        qr-image: root.qr-image;
+                        qr-size: root.qr-size;
+                        show-qr: root.show-qr;
+                        pairing-status: root.pairing-status;
+                        pairing-server-url <=> root.pairing-server-url;
+                        pairing-qr-warning: root.pairing-qr-warning;
+                        approval-device-id: root.approval-device-id;
+                        approval-capability: root.approval-capability;
+                        approval-countdown: root.approval-countdown;
+                        approval-expiring-soon: root.approval-expiring-soon;
+                        approval-copied: root.approval-copied;
+                        pending-requests: root.pending-requests;
+                        start-pairing => { root.start-pairing(); }
+                        pairing-url-edited(val) => { root.pairing-url-edited(val); }
+                        copy-capability => { root.copy-capability(); }
+                        dismiss-capability => { root.dismiss-capability(); }
+                        approve-request(id) => { root.approve-request(id); }
+                        reject-request(id) => { root.reject-request(id); }
+                    }
+                }
+
+                GlassPanel {
+                    level: "card";
+                    width: (sv.visible-width - HarmoniaTheme.space-xl * 2 - HarmoniaTheme.space-lg) / 2;
+                    height: max(300px, a-body.preferred-height);
+                    a-body := AuthorizedPanelBody {
+                        connected: root.connected;
+                        devices: root.devices;
+                        devices-subtitle: root.devices-subtitle;
+                        revoked-count: root.revoked-count;
+                        devices-error: root.devices-error;
+                        devices-busy: root.devices-busy;
+                        refresh-devices => { root.refresh-devices(); }
+                        revoke-device(id) => { root.revoke-device(id); }
+                        rename-device-requested(id, name) => { root.rename-device-requested(id, name); }
+                        delete-revoked-device-requested(id, name) => { root.delete-revoked-device-requested(id, name); }
+                        delete-all-revoked-requested => { root.delete-all-revoked-requested(); }
+                    }
+                }
+            }
+
+            if !sv.two-columns: VerticalLayout {
+                spacing: HarmoniaTheme.space-lg;
+
+                GlassPanel {
+                    level: "card";
+                    height: p-stack.preferred-height;
+                    p-stack := PairingPanelBody {
+                        connected: root.connected;
+                        qr-image: root.qr-image;
+                        qr-size: root.qr-size;
+                        show-qr: root.show-qr;
+                        pairing-status: root.pairing-status;
+                        pairing-server-url <=> root.pairing-server-url;
+                        pairing-qr-warning: root.pairing-qr-warning;
+                        approval-device-id: root.approval-device-id;
+                        approval-capability: root.approval-capability;
+                        approval-countdown: root.approval-countdown;
+                        approval-expiring-soon: root.approval-expiring-soon;
+                        approval-copied: root.approval-copied;
+                        pending-requests: root.pending-requests;
+                        start-pairing => { root.start-pairing(); }
+                        pairing-url-edited(val) => { root.pairing-url-edited(val); }
+                        copy-capability => { root.copy-capability(); }
+                        dismiss-capability => { root.dismiss-capability(); }
+                        approve-request(id) => { root.approve-request(id); }
+                        reject-request(id) => { root.reject-request(id); }
+                    }
+                }
+
+                GlassPanel {
+                    level: "card";
+                    height: a-stack.preferred-height;
+                    a-stack := AuthorizedPanelBody {
+                        connected: root.connected;
+                        devices: root.devices;
+                        devices-subtitle: root.devices-subtitle;
+                        revoked-count: root.revoked-count;
+                        devices-error: root.devices-error;
+                        devices-busy: root.devices-busy;
+                        refresh-devices => { root.refresh-devices(); }
+                        revoke-device(id) => { root.revoke-device(id); }
+                        rename-device-requested(id, name) => { root.rename-device-requested(id, name); }
+                        delete-revoked-device-requested(id, name) => { root.delete-revoked-device-requested(id, name); }
+                        delete-all-revoked-requested => { root.delete-all-revoked-requested(); }
+                    }
+                }
+            }
+        }
+    }
+}

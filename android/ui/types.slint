@@ -1,0 +1,151 @@
+export struct AlbumItem {
+    id: string,
+    title: string,
+    artist: string,
+    artist_id: string,
+    year_label: string,
+    track_count_label: string,
+    description: string,
+    artwork: image,
+    has_artwork: bool,
+}
+
+export struct ArtistItem {
+    id: string,
+    name: string,
+    stats_label: string,
+    artwork: image,
+    has_artwork: bool,
+}
+
+export struct ArtistCreditItem {
+    id: string,
+    name: string,
+}
+
+export struct TrackItem {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    album_id: string,
+    artist_id: string,
+    artist_credits: [ArtistCreditItem],
+    duration_label: string,
+    format_label: string,
+    track_number: int,
+    artwork: image,
+    has_artwork: bool,
+    download_state: string,
+    download_progress: float,
+    download_quality: string,
+}
+
+export struct DownloadQualityOption {
+    id: string,
+    label: string,
+}
+
+export struct QueueItem {
+    index: int,
+    track_id: string,
+    title: string,
+    artist: string,
+    duration_label: string,
+    is_current: bool,
+}
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    device_type: string,
+    last_seen: string,
+    is_revoked: bool,
+    is_current: bool,
+}
+
+export struct DiscoveredServerItem {
+    server_id: string,
+    server_name: string,
+    primary_url: string,
+    endpoints_label: string,
+}
+
+export struct LanguageOption {
+    code: string,
+    label: string,
+}
+
+export struct ThemePaletteItem {
+    id: string,
+    name: string,
+    accent_hex: string,
+    bg_hex: string,
+    accent_color: color,
+    bg_color: color,
+    surface_color: color,
+    text_color: color,
+    is_light: bool,
+    is_builtin: bool,
+    is_active: bool,
+}
+
+export struct PlaylistItem {
+    id: string,
+    name: string,
+    description: string,
+    revision: int,
+    track_count: int,
+    track_count_label: string,
+    has_artwork: bool,
+    artwork: image,
+}
+
+export struct PlaylistTrackItem {
+    entry_id: string,
+    track_id: string,
+    title: string,
+    artist: string,
+    album: string,
+    duration_label: string,
+    position: int,
+    is_available: bool,
+    is_current: bool,
+    has_artwork: bool,
+    artwork: image,
+    download_state: string,
+    download_progress: float,
+}
+
+export struct DownloadedTrackItem {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    size_label: string,
+    quality_label: string,
+    status_label: string,
+    selected: bool,
+    is_playing: bool,
+}
+
+export struct StreamCacheLimitOption {
+    limit_mb: int,
+    label: string,
+}
+
+export struct DownloadQueueItem {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    state: string,
+    paused_for_wifi: bool,
+    progress: float,
+    size_label: string,
+    speed_label: string,
+    eta_label: string,
+    quality_label: string,
+    error_text: string,
+    is_playing: bool,
+}

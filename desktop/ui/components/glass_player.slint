@@ -1,0 +1,749 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+import { ArtistCreditItem } from "../types.slint";
+import { GlassIconButton } from "glass_button.slint";
+import { GlassSpecularRim } from "glass_panel.slint";
+import {
+    IconPlay,
+    IconPause,
+    IconPrev,
+    IconNext,
+    IconStop,
+    IconQueue,
+    IconVolume,
+    IconVolumeMuted,
+    IconTracks,
+    IconShuffle,
+    IconRepeat,
+} from "icons.slint";
+
+export component GlassPlayer inherits Rectangle {
+    in property <string> track-title: "";
+    in property <string> track-artist: "";
+    in property <string> track-album-id: "";
+    in property <[ArtistCreditItem]> artist-credits: [];
+    in property <string> track-format: "";
+    in property <image> artwork;
+    in property <bool> has-artwork: false;
+    in property <bool> has-track: false;
+    in property <bool> playing: false;
+    in property <bool> paused: false;
+    in property <float> progress: 0.0; // 0.0 .. 1.0
+    in property <string> position-label: "0:00";
+    in property <string> duration-label: "0:00";
+    in property <bool> can-seek: false;
+    in property <float> volume: 0.85; // 0.0 .. 1.0
+    in property <bool> muted: false;
+    in property <bool> queue-open: false;
+    in property <int> queue-count: 0;
+    in property <bool> compact: false;
+    in property <bool> shuffle-enabled: false;
+    in property <string> repeat-mode: "off";
+
+    callback artwork-clicked();
+    callback title-clicked();
+    callback artist-clicked(string);
+    callback toggle-play-pause();
+    callback shuffle-toggled();
+    callback repeat-toggled();
+    callback stop-clicked();
+    callback prev-clicked();
+    callback next-clicked();
+    callback seek-preview(float);
+    callback seek-requested(float);
+    callback seek-canceled();
+    callback volume-changed(float);
+    callback toggle-mute();
+    callback toggle-queue();
+
+    property <bool> album-nav-enabled: root.has-track && root.track-album-id != "";
+
+    height: 76px;
+    border-radius: HarmoniaTheme.radius-panel;
+    background: HarmoniaTheme.glass-player-bg;
+    backdrop-blur: HarmoniaTheme.blur-floating;
+    inner-shadow-offset-y: 1.5px;
+    inner-shadow-blur: 14px;
+    inner-shadow-color: HarmoniaTheme.inner-shadow-floating;
+    drop-shadow-blur: 28px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: HarmoniaTheme.shadow-floating;
+    clip: true;
+
+    animate background { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+
+    GlassSpecularRim {
+        width: 100%;
+        height: 100%;
+        tier: "floating";
+        radius: HarmoniaTheme.radius-panel;
+        show-sheen: true;
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding-left: HarmoniaTheme.space-lg;
+        padding-right: HarmoniaTheme.space-lg;
+        spacing: root.compact ? HarmoniaTheme.space-md : HarmoniaTheme.space-lg;
+        alignment: stretch;
+
+        // ---- Left: Artwork + Track Metadata ----
+        HorizontalLayout {
+            min-width: root.compact ? 200px : 240px;
+            max-width: root.compact ? 270px : 330px;
+            horizontal-stretch: 3;
+            spacing: HarmoniaTheme.space-md;
+            alignment: start;
+
+            Rectangle {
+                y: (parent.height - 48px) / 2;
+                width: 48px;
+                height: 48px;
+
+                art-box := Rectangle {
+                    property <length> box-size: (art-touch.pressed && root.album-nav-enabled && HarmoniaTheme.motion-enable-scale) ? 45px : 48px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: self.box-size;
+                    height: self.box-size;
+                    border-radius: HarmoniaTheme.radius-control;
+                    background: HarmoniaTheme.surface-card;
+                    border-width: art-key.has-focus ? 1.5px : 1px;
+                    border-color: art-key.has-focus
+                        ? HarmoniaTheme.accent-focus
+                        : ((art-touch.has-hover && root.album-nav-enabled) ? HarmoniaTheme.accent-border : HarmoniaTheme.border-subtle);
+                    drop-shadow-blur: 10px;
+                    drop-shadow-offset-y: 3px;
+                    drop-shadow-color: HarmoniaTheme.shadow-card;
+                    clip: true;
+                    accessible-role: button;
+                    accessible-label: HarmoniaStrings.ctx_view_album;
+
+                    animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                    animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                    animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+
+                    art-key := FocusScope {
+                        width: 100%;
+                        height: 100%;
+                        enabled: root.album-nav-enabled;
+                        key-pressed(ev) => {
+                            if root.album-nav-enabled && (ev.text == Key.Return || ev.text == " ") {
+                                root.artwork-clicked();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.artwork;
+                        image-fit: cover;
+                        opacity: root.has-artwork ? 1.0 : 0.0;
+                        animate opacity { duration: HarmoniaTheme.dur-artwork; easing: ease-out; }
+                    }
+
+                    IconTracks {
+                        x: (parent.width - 18px) / 2;
+                        y: (parent.height - 18px) / 2;
+                        width: 18px;
+                        height: 18px;
+                        opacity: root.has-artwork ? 0.0 : 1.0;
+                        icon-color: root.has-track ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-muted;
+                        animate opacity { duration: HarmoniaTheme.dur-artwork; easing: ease-out; }
+                    }
+
+                    art-touch := TouchArea {
+                        enabled: root.album-nav-enabled;
+                        mouse-cursor: self.enabled ? pointer : default;
+                        clicked => {
+                            if root.album-nav-enabled {
+                                root.artwork-clicked();
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+
+                Rectangle {
+                    height: title-txt.preferred-height;
+                    min-width: 0px;
+                    clip: true;
+                    accessible-role: button;
+                    accessible-label: root.has-track ? root.track-title : HarmoniaStrings.player_nothing_playing;
+
+                    title-key := FocusScope {
+                        width: 100%;
+                        height: 100%;
+                        enabled: root.album-nav-enabled;
+                        key-pressed(ev) => {
+                            if root.album-nav-enabled && (ev.text == Key.Return || ev.text == " ") {
+                                root.title-clicked();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    title-txt := Text {
+                        width: parent.width;
+                        text: root.has-track ? root.track-title : HarmoniaStrings.player_nothing_playing;
+                        font-size: HarmoniaTheme.font-body;
+                        font-weight: 600;
+                        color: !root.has-track
+                            ? HarmoniaTheme.text-muted
+                            : (root.album-nav-enabled && (title-touch.has-hover || title-key.has-focus))
+                                ? HarmoniaTheme.accent-bright
+                                : HarmoniaTheme.text-primary;
+                        overflow: elide;
+                        animate color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                    }
+
+                    title-touch := TouchArea {
+                        enabled: root.album-nav-enabled;
+                        mouse-cursor: self.enabled ? pointer : default;
+                        clicked => {
+                            if root.album-nav-enabled {
+                                root.title-clicked();
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+
+                    if root.has-track && root.artist-credits.length > 0: Flickable {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        height: 18px;
+                        interactive: credits-strip.preferred-width > self.width;
+                        content-width: credits-strip.preferred-width;
+
+                        credits-strip := HorizontalLayout {
+                            x: 0px;
+                            y: 0px;
+                            height: 18px;
+                            spacing: 0px;
+                            alignment: start;
+
+                            for ac[idx] in root.artist-credits: HorizontalLayout {
+                                spacing: 0px;
+                                if idx > 0: Text {
+                                    text: ", ";
+                                    font-size: HarmoniaTheme.font-meta;
+                                    color: HarmoniaTheme.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    height: 18px;
+                                    width: ac-txt.preferred-width;
+                                    accessible-role: button;
+                                    accessible-label: ac.name;
+
+                                    ac-key := FocusScope {
+                                        width: 100%;
+                                        height: 100%;
+                                        enabled: ac.id != "";
+                                        key-pressed(ev) => {
+                                            if ac.id != "" && (ev.text == Key.Return || ev.text == " ") {
+                                                root.artist-clicked(ac.id);
+                                                return accept;
+                                            }
+                                            reject
+                                        }
+                                    }
+
+                                    ac-txt := Text {
+                                        text: ac.name;
+                                        font-size: HarmoniaTheme.font-meta;
+                                        font-weight: 500;
+                                        color: ac.id != ""
+                                            ? ((ac-touch.has-hover || ac-key.has-focus) ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-secondary)
+                                            : HarmoniaTheme.text-secondary;
+                                        vertical-alignment: center;
+                                        animate color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                                    }
+
+                                    ac-touch := TouchArea {
+                                        enabled: ac.id != "";
+                                        mouse-cursor: self.enabled ? pointer : default;
+                                        clicked => {
+                                            if ac.id != "" {
+                                                root.artist-clicked(ac.id);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.has-track || root.artist-credits.length == 0: Text {
+                        text: root.has-track
+                            ? (root.track-artist != "" ? root.track-artist : HarmoniaStrings.player_library_fallback)
+                            : HarmoniaStrings.player_select_hint;
+                        font-size: HarmoniaTheme.font-meta;
+                        color: HarmoniaTheme.text-secondary;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+
+                    if root.has-track && root.track-format != "": Rectangle {
+                        y: (parent.height - 16px) / 2;
+                        height: 16px;
+                        width: fmt-txt.preferred-width + 10px;
+                        border-radius: 5px;
+                        background: HarmoniaTheme.surface-secondary;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.border-subtle;
+
+                        fmt-txt := Text {
+                            x: 5px;
+                            text: root.track-format;
+                            font-size: 9px;
+                            font-weight: 600;
+                            color: HarmoniaTheme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Center: Transport Controls + Progress Bar ----
+        VerticalLayout {
+            horizontal-stretch: 4;
+            min-width: 310px;
+            alignment: center;
+            spacing: 5px;
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+
+                shuffle-btn := GlassIconButton {
+                    y: (parent.height - 26px) / 2;
+                    size: 26px;
+                    circular: true;
+                    active: root.shuffle-enabled;
+                    label: HarmoniaStrings.player_shuffle_label;
+                    clicked => { root.shuffle-toggled(); }
+                    IconShuffle {
+                        x: (parent.width - 12px) / 2;
+                        y: (parent.height - 12px) / 2;
+                        width: 12px;
+                        height: 12px;
+                        icon-color: root.shuffle-enabled
+                            ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                            : (shuffle-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary);
+                    }
+                }
+
+                prev-btn := GlassIconButton {
+                    y: (parent.height - 30px) / 2;
+                    size: 30px;
+                    circular: true;
+                    enabled: root.has-track;
+                    label: HarmoniaStrings.player_prev_label;
+                    clicked => { root.prev-clicked(); }
+                    IconPrev {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: !root.has-track
+                            ? HarmoniaTheme.text-disabled
+                            : (prev-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.player-controls);
+                    }
+                }
+
+                // Focal Play/Pause solid vivid Sky Blue circle
+                GlassIconButton {
+                    size: 36px;
+                    circular: true;
+                    solid-accent: root.has-track;
+                    enabled: root.has-track;
+                    label: (root.playing && !root.paused) ? HarmoniaStrings.player_pause_label : HarmoniaStrings.player_play_label;
+                    clicked => { root.toggle-play-pause(); }
+
+                    if root.playing && !root.paused: IconPause {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: HarmoniaTheme.text-on-accent;
+                    }
+
+                    if !(root.playing && !root.paused): IconPlay {
+                        x: (parent.width - 14px) / 2 + 1px;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: root.has-track ? HarmoniaTheme.text-on-accent : HarmoniaTheme.text-disabled;
+                    }
+                }
+
+                next-btn := GlassIconButton {
+                    y: (parent.height - 30px) / 2;
+                    size: 30px;
+                    circular: true;
+                    enabled: root.has-track;
+                    label: HarmoniaStrings.player_next_label;
+                    clicked => { root.next-clicked(); }
+                    IconNext {
+                        x: (parent.width - 14px) / 2;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        icon-color: !root.has-track
+                            ? HarmoniaTheme.text-disabled
+                            : (next-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.player-controls);
+                    }
+                }
+
+                Rectangle {
+                    y: (parent.height - 26px) / 2;
+                    width: 26px;
+                    height: 26px;
+
+                    repeat-btn := GlassIconButton {
+                        size: 26px;
+                        circular: true;
+                        active: root.repeat-mode != "off";
+                        label: root.repeat-mode == "track"
+                            ? HarmoniaStrings.player_repeat_track_label
+                            : (root.repeat-mode == "album"
+                                ? HarmoniaStrings.player_repeat_album_label
+                                : HarmoniaStrings.player_repeat_off_label);
+                        clicked => { root.repeat-toggled(); }
+                        IconRepeat {
+                            x: (parent.width - 12px) / 2;
+                            y: (parent.height - 12px) / 2;
+                            width: 12px;
+                            height: 12px;
+                            icon-color: root.repeat-mode != "off"
+                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                                : (repeat-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary);
+                        }
+                    }
+
+                    if root.repeat-mode == "track": Rectangle {
+                        x: parent.width - 11px;
+                        y: -1px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        background: HarmoniaTheme.accent-primary;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.player-background;
+
+                        Text {
+                            text: "1";
+                            font-size: 8px;
+                            font-weight: 700;
+                            color: HarmoniaTheme.text-on-accent;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                stop-btn := GlassIconButton {
+                    y: (parent.height - 26px) / 2;
+                    size: 26px;
+                    circular: true;
+                    enabled: root.playing || root.paused;
+                    label: HarmoniaStrings.player_stop_label;
+                    clicked => { root.stop-clicked(); }
+                    IconStop {
+                        x: (parent.width - 10px) / 2;
+                        y: (parent.height - 10px) / 2;
+                        width: 10px;
+                        height: 10px;
+                        icon-color: !(root.playing || root.paused)
+                            ? HarmoniaTheme.text-disabled
+                            : (stop-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary);
+                    }
+                }
+            }
+
+            // Progress bar row
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: stretch;
+
+                Text {
+                    width: 48px;
+                    text: root.position-label;
+                    font-size: HarmoniaTheme.font-micro;
+                    color: HarmoniaTheme.text-muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                seek-area := Rectangle {
+                    horizontal-stretch: 1;
+                    height: 18px;
+
+                    property <bool> hovered: seek-touch.has-hover && root.can-seek && root.has-track;
+                    property <bool> dragging-slider: false;
+                    property <float> drag-progress: 0.0;
+                    property <float> clamped-progress: seek-area.dragging-slider
+                        ? seek-area.drag-progress
+                        : clamp(root.progress, 0.0, 1.0);
+
+                    accessible-role: slider;
+                    accessible-value: seek-area.clamped-progress;
+                    accessible-value-minimum: 0.0;
+                    accessible-value-maximum: 1.0;
+
+                    Rectangle {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        width: 100%;
+                        height: (seek-area.hovered || seek-area.dragging-slider) ? 5px : 4px;
+                        border-radius: self.height / 2;
+                        background: HarmoniaTheme.is-light ? HarmoniaTheme.surface-hover : HarmoniaTheme.surface-elevated;
+
+                        animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width * seek-area.clamped-progress;
+                            height: 100%;
+                            border-radius: parent.border-radius;
+                            background: (seek-area.hovered || seek-area.dragging-slider)
+                                ? HarmoniaTheme.accent-bright
+                                : HarmoniaTheme.accent-primary;
+                            animate background { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        }
+                    }
+
+                    if root.can-seek && root.has-track: Rectangle {
+                        x: clamp(parent.width * seek-area.clamped-progress - self.width / 2, 0px, max(0px, parent.width - self.width));
+                        y: (parent.height - self.height) / 2;
+                        width: (seek-area.hovered || seek-area.dragging-slider)
+                            ? (HarmoniaTheme.motion-enable-scale ? 13px : 11px)
+                            : 9px;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: HarmoniaTheme.is-light ? HarmoniaTheme.surface-card : HarmoniaTheme.text-primary;
+                        border-width: 2px;
+                        border-color: (seek-area.hovered || seek-area.dragging-slider)
+                            ? HarmoniaTheme.accent-bright
+                            : HarmoniaTheme.accent-primary;
+                        drop-shadow-blur: (seek-area.hovered || seek-area.dragging-slider) ? 6px : 2px;
+                        drop-shadow-offset-y: 1px;
+                        drop-shadow-color: HarmoniaTheme.shadow-card;
+
+                        animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        animate border-color { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                    }
+
+                    seek-touch := TouchArea {
+                        mouse-cursor: (root.can-seek && root.has-track) ? pointer : default;
+                        pointer-event(event) => {
+                            if !(root.can-seek && root.has-track && self.width > 1px) {
+                                if seek-area.dragging-slider {
+                                    seek-area.dragging-slider = false;
+                                    root.seek-canceled();
+                                }
+                                return;
+                            }
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                seek-area.dragging-slider = true;
+                                seek-area.drag-progress = clamp(self.mouse-x / self.width, 0.0, 1.0);
+                                root.seek-preview(seek-area.drag-progress);
+                            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                                if seek-area.dragging-slider {
+                                    seek-area.drag-progress = clamp(self.mouse-x / self.width, 0.0, 1.0);
+                                    root.seek-requested(seek-area.drag-progress);
+                                    seek-area.dragging-slider = false;
+                                }
+                            } else if event.kind == PointerEventKind.cancel {
+                                if seek-area.dragging-slider {
+                                    seek-area.dragging-slider = false;
+                                    root.seek-canceled();
+                                }
+                            }
+                        }
+                        moved => {
+                            if seek-area.dragging-slider && self.pressed && root.can-seek && root.has-track && self.width > 1px {
+                                seek-area.drag-progress = clamp(self.mouse-x / self.width, 0.0, 1.0);
+                                root.seek-preview(seek-area.drag-progress);
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    width: 48px;
+                    text: root.duration-label;
+                    font-size: HarmoniaTheme.font-micro;
+                    color: HarmoniaTheme.text-muted;
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // ---- Right: Mute + Volume + Queue ----
+        HorizontalLayout {
+            min-width: root.compact ? 160px : 185px;
+            max-width: 240px;
+            horizontal-stretch: 2;
+            spacing: HarmoniaTheme.space-sm;
+            alignment: end;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: center;
+
+                mute-btn := GlassIconButton {
+                    y: (parent.height - 28px) / 2;
+                    size: 28px;
+                    label: (root.muted || root.volume <= 0.01) ? HarmoniaStrings.player_unmute_label : HarmoniaStrings.player_mute_label;
+                    clicked => { root.toggle-mute(); }
+
+                    if root.muted || root.volume <= 0.01: IconVolumeMuted {
+                        x: (parent.width - 15px) / 2;
+                        y: (parent.height - 15px) / 2;
+                        width: 15px;
+                        height: 15px;
+                        icon-color: mute-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary;
+                    }
+                    if !(root.muted || root.volume <= 0.01): IconVolume {
+                        x: (parent.width - 15px) / 2;
+                        y: (parent.height - 15px) / 2;
+                        width: 15px;
+                        height: 15px;
+                        icon-color: mute-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary;
+                    }
+                }
+
+                vol-area := Rectangle {
+                    y: (parent.height - 18px) / 2;
+                    width: root.compact ? 72px : 88px;
+                    height: 18px;
+
+                    property <float> clamped-vol: clamp(root.volume, 0.0, 1.0);
+
+                    Rectangle {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        width: 100%;
+                        height: (vol-touch.has-hover || vol-touch.pressed) ? 5px : 4px;
+                        border-radius: self.height / 2;
+                        background: HarmoniaTheme.is-light ? HarmoniaTheme.surface-hover : HarmoniaTheme.surface-elevated;
+
+                        animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width * vol-area.clamped-vol;
+                            height: 100%;
+                            border-radius: parent.border-radius;
+                            background: (vol-touch.has-hover || vol-touch.pressed)
+                                ? HarmoniaTheme.accent-bright
+                                : HarmoniaTheme.accent-primary;
+                            animate background { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        }
+                    }
+
+                    Rectangle {
+                        x: clamp(parent.width * vol-area.clamped-vol - self.width / 2, 0px, max(0px, parent.width - self.width));
+                        y: (parent.height - self.height) / 2;
+                        width: (vol-touch.has-hover || vol-touch.pressed)
+                            ? (HarmoniaTheme.motion-enable-scale ? 13px : 11px)
+                            : 9px;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: HarmoniaTheme.is-light ? HarmoniaTheme.surface-card : HarmoniaTheme.text-primary;
+                        border-width: 2px;
+                        border-color: (vol-touch.has-hover || vol-touch.pressed)
+                            ? HarmoniaTheme.accent-bright
+                            : HarmoniaTheme.accent-primary;
+                        drop-shadow-blur: (vol-touch.has-hover || vol-touch.pressed) ? 6px : 2px;
+                        drop-shadow-offset-y: 1px;
+                        drop-shadow-color: HarmoniaTheme.shadow-card;
+
+                        animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        animate border-color { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                    }
+
+                    vol-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if self.width > 1px {
+                                root.volume-changed(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                            }
+                        }
+                        moved => {
+                            if self.pressed && self.width > 1px {
+                                root.volume-changed(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Queue drawer toggle button with subtle count chip
+            Rectangle {
+                y: (parent.height - 34px) / 2;
+                width: 34px;
+                height: 34px;
+
+                queue-btn := GlassIconButton {
+                    size: 34px;
+                    active: root.queue-open;
+                    label: HarmoniaStrings.player_queue_label;
+                    clicked => { root.toggle-queue(); }
+                    IconQueue {
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 16px) / 2;
+                        icon-color: root.queue-open
+                            ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                            : (queue-btn.hovered ? HarmoniaTheme.accent-hover : HarmoniaTheme.icon-secondary);
+                    }
+                }
+
+                if root.queue-count > 0: Rectangle {
+                    x: parent.width - 14px;
+                    y: 0px;
+                    min-width: 15px;
+                    height: 15px;
+                    border-radius: 7.5px;
+                    background: HarmoniaTheme.accent-primary;
+                    border-width: 1px;
+                    border-color: HarmoniaTheme.player-background;
+
+                    Text {
+                        text: root.queue-count;
+                        font-size: 9px;
+                        font-weight: 700;
+                        color: HarmoniaTheme.text-on-accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
