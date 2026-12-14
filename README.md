@@ -116,3 +116,11 @@ gradle :app:assembleFullRelease :app:assembleLiteRelease '-Pharmonia.abis=arm64-
 - [HARMONIA_DESIGN_SYSTEM.md](desktop/docs/HARMONIA_DESIGN_SYSTEM.md) — Liquid Glass, Light Theme Family, and Centralized Motion specification
 - [ANIMATION_AND_LIGHT_THEMES_REPORT.md](docs/ANIMATION_AND_LIGHT_THEMES_REPORT.md) — Cross-platform theme & animation verification report
 - [STAGE_5A_DOWNLOADS_REPORT.md](docs/STAGE_5A_DOWNLOADS_REPORT.md) / [STAGE_5B_STREAMING_CACHE_REPORT.md](docs/STAGE_5B_STREAMING_CACHE_REPORT.md) / [STAGE_5C_STREAMING_QUALITY_REPORT.md](docs/STAGE_5C_STREAMING_QUALITY_REPORT.md) / [STAGE_5D_STORAGE_MANAGEMENT_REPORT.md](docs/STAGE_5D_STORAGE_MANAGEMENT_REPORT.md) — Android offline download, range cache, adaptive quality, and storage management reports
+
+---
+
+## License
+
+Harmonia is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for the full text.
+
+Built with [Slint](https://slint.dev/) (GPLv3).
