@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { HarmoniaTheme } from "../theme.slint";
 import { HarmoniaStrings } from "../strings.slint";
-import { DiscoveredServerItem, LanguageOption, ThemePaletteItem } from "../types.slint";
+import { ContrastIssueItem, DiscoveredServerItem, LanguageOption, ThemeColorSlotItem, ThemePaletteItem } from "../types.slint";
 import { GlassPanel } from "../components/glass_panel.slint";
 import { GlassButton } from "../components/glass_button.slint";
 import { GlassInput } from "../components/glass_input.slint";
@@ -19,16 +19,28 @@ export component SettingsView inherits Rectangle {
     in property <string> discovery-status: "";
     in property <bool> connected: false;
     in property <bool> is-lite: false;
+    in property <string> tailscale-status-text: "";
+    in property <string> tailscale-address: "";
+    in property <bool> tailscale-connected: false;
+    in property <bool> tailscale-installed: false;
+    in property <string> tailscale-action-label: "";
     in property <string> current-locale: "ru";
     in property <[LanguageOption]> available-languages: [];
     in property <string> appearance-mode: "dark";
     in property <string> reduced-motion-mode: "system";
     in property <string> theme-target: "accent";
+    in property <string> theme-active-slot-id: "accent_primary";
+    in property <[ThemeColorSlotItem]> theme-slots: [];
     in-out property <string> theme-hex-input: "#78BFE8";
     in-out property <string> theme-rgb-r: "120";
     in-out property <string> theme-rgb-g: "191";
     in-out property <string> theme-rgb-b: "232";
+    in-out property <string> theme-hsl-h: "202";
+    in-out property <string> theme-hsl-s: "71";
+    in-out property <string> theme-hsl-l: "69";
     in-out property <string> theme-palette-name: "";
+    in property <string> theme-active-palette-id: "default";
+    in property <bool> theme-active-palette-is-builtin: true;
     in property <float> theme-picker-h: 202.0;
     in property <float> theme-picker-s: 0.48;
     in property <float> theme-picker-v: 0.91;
@@ -36,6 +48,9 @@ export component SettingsView inherits Rectangle {
     in property <color> theme-preview-swatch: #78BFE8;
     in property <bool> theme-dirty: false;
     in property <string> theme-error: "";
+    in property <string> theme-contrast-summary: "";
+    in property <[ContrastIssueItem]> theme-contrast-issues: [];
+    in property <bool> theme-allow-low-contrast: false;
     in property <[ThemePaletteItem]> theme-palettes: [];
     in property <string> library-indexed-dir: "";
     in property <string> library-selected-dir: "";
@@ -54,6 +69,9 @@ export component SettingsView inherits Rectangle {
     callback discover-servers();
     callback select-discovered(string);
     callback disconnect-clicked();
+    callback tailscale-action();
+    callback refresh-tailscale();
+    callback copy-tailscale-address();
     callback scan-library();
     callback cancel-scan();
     callback browse-library-folder();
@@ -64,14 +82,22 @@ export component SettingsView inherits Rectangle {
     callback appearance-mode-selected(string);
     callback reduced-motion-selected(string);
     callback theme-target-selected(string);
+    callback theme-slot-selected(string);
     callback theme-hsv-changed(float, float, float);
     callback theme-hex-submitted(string);
     callback theme-rgb-submitted(string, string, string);
+    callback theme-hsl-submitted(string, string, string);
+    callback theme-reset-slot();
+    callback theme-preview-contrast(string);
+    callback theme-apply-contrast(string);
+    callback theme-keep-colors();
     callback theme-save();
     callback theme-cancel-preview();
     callback theme-reset-default();
     callback theme-select-palette(string);
     callback theme-save-palette(string);
+    callback theme-rename-palette(string, string);
+    callback theme-duplicate-palette(string);
     callback theme-delete-palette(string);
 
     background: transparent;
@@ -236,6 +262,74 @@ export component SettingsView inherits Rectangle {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // Compact Tailscale status bar inside non-lite Connection card
+                    Rectangle {
+                        height: 1px;
+                        background: HarmoniaTheme.border-subtle;
+                    }
+
+                    HorizontalLayout {
+                        spacing: HarmoniaTheme.space-sm;
+                        alignment: space-between;
+
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: HarmoniaTheme.space-sm;
+                            alignment: start;
+
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: root.tailscale-connected ? HarmoniaTheme.status-success : HarmoniaTheme.text-muted;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: HarmoniaStrings.tailscale_title + (root.tailscale-status-text != "" ? (" · " + root.tailscale-status-text) : "");
+                                    font-size: HarmoniaTheme.font-meta;
+                                    font-weight: 500;
+                                    color: root.tailscale-connected ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-secondary;
+                                    overflow: elide;
+                                }
+
+                                if root.tailscale-address != "": Text {
+                                    text: root.tailscale-address;
+                                    font-size: HarmoniaTheme.font-micro;
+                                    font-family: "Consolas";
+                                    color: HarmoniaTheme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+
+                        if root.tailscale-address != "": GlassButton {
+                            text: HarmoniaStrings.tailscale_copy;
+                            variant: "ghost";
+                            compact: true;
+                            clicked => { root.copy-tailscale-address(); }
+                        }
+
+                        GlassButton {
+                            text: HarmoniaStrings.tailscale_refresh;
+                            variant: "ghost";
+                            compact: true;
+                            clicked => { root.refresh-tailscale(); }
+                        }
+
+                        if !root.tailscale-connected && root.tailscale-action-label != "": GlassButton {
+                            text: root.tailscale-action-label;
+                            variant: "secondary";
+                            compact: true;
+                            clicked => { root.tailscale-action(); }
                         }
                     }
                 }
@@ -535,11 +629,18 @@ export component SettingsView inherits Rectangle {
                         appearance-mode: root.appearance-mode;
                         reduced-motion-mode: root.reduced-motion-mode;
                         theme-target: root.theme-target;
+                        active-slot-id: root.theme-active-slot-id;
+                        slots: root.theme-slots;
                         hex-input <=> root.theme-hex-input;
                         rgb-r-input <=> root.theme-rgb-r;
                         rgb-g-input <=> root.theme-rgb-g;
                         rgb-b-input <=> root.theme-rgb-b;
+                        hsl-h-input <=> root.theme-hsl-h;
+                        hsl-s-input <=> root.theme-hsl-s;
+                        hsl-l-input <=> root.theme-hsl-l;
                         palette-name-input <=> root.theme-palette-name;
+                        active-palette-id: root.theme-active-palette-id;
+                        active-palette-is-builtin: root.theme-active-palette-is-builtin;
                         picker-h: root.theme-picker-h;
                         picker-s: root.theme-picker-s;
                         picker-v: root.theme-picker-v;
@@ -547,19 +648,30 @@ export component SettingsView inherits Rectangle {
                         preview-swatch: root.theme-preview-swatch;
                         theme-dirty: root.theme-dirty;
                         theme-error: root.theme-error;
+                        contrast-summary: root.theme-contrast-summary;
+                        contrast-issues: root.theme-contrast-issues;
+                        allow-low-contrast: root.theme-allow-low-contrast;
                         palettes: root.theme-palettes;
 
                         appearance-mode-selected(m) => { root.appearance-mode-selected(m); }
                         reduced-motion-selected(m) => { root.reduced-motion-selected(m); }
                         target-selected(t) => { root.theme-target-selected(t); }
+                        slot-selected(id) => { root.theme-slot-selected(id); }
                         hsv-changed(h, s, v) => { root.theme-hsv-changed(h, s, v); }
                         hex-submitted(hex) => { root.theme-hex-submitted(hex); }
                         rgb-submitted(r, g, b) => { root.theme-rgb-submitted(r, g, b); }
+                        hsl-submitted(h, s, l) => { root.theme-hsl-submitted(h, s, l); }
+                        reset-active-slot => { root.theme-reset-slot(); }
+                        preview-contrast-suggestion(id) => { root.theme-preview-contrast(id); }
+                        apply-contrast-suggestion(id) => { root.theme-apply-contrast(id); }
+                        keep-my-colors => { root.theme-keep-colors(); }
                         save-theme => { root.theme-save(); }
                         cancel-preview => { root.theme-cancel-preview(); }
                         reset-default => { root.theme-reset-default(); }
                         select-palette(id) => { root.theme-select-palette(id); }
                         save-custom-palette(n) => { root.theme-save-palette(n); }
+                        rename-custom-palette(id, n) => { root.theme-rename-palette(id, n); }
+                        duplicate-palette(id) => { root.theme-duplicate-palette(id); }
                         delete-custom-palette(id) => { root.theme-delete-palette(id); }
                     }
                 }

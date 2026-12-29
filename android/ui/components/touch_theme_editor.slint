@@ -1,6 +1,6 @@
 import { HarmoniaTheme } from "../theme.slint";
 import { HarmoniaStrings } from "../strings.slint";
-import { ThemePaletteItem } from "../types.slint";
+import { ThemeColorSlotItem, ThemePaletteItem } from "../types.slint";
 import { TouchButton } from "touch_button.slint";
 import { TouchInput } from "touch_input.slint";
 import { MobileGlassRim } from "glass_surface.slint";
@@ -8,10 +8,15 @@ import { IconTrash } from "icons.slint";
 
 export component TouchThemeEditor inherits VerticalLayout {
     in property <string> theme-target: "accent"; // "accent" | "background"
+    in property <[ThemeColorSlotItem]> color-slots: [];
+    in property <string> active-slot-id: "accent_primary";
     in-out property <string> hex-input: "#78BFE8";
     in-out property <string> rgb-r-input: "120";
     in-out property <string> rgb-g-input: "191";
     in-out property <string> rgb-b-input: "232";
+    in-out property <string> hsl-h-input: "202";
+    in-out property <string> hsl-s-input: "71";
+    in-out property <string> hsl-l-input: "69";
     in-out property <string> palette-name-input: "";
     in property <float> picker-h: 202.0;
     in property <float> picker-s: 0.48;
@@ -20,23 +25,35 @@ export component TouchThemeEditor inherits VerticalLayout {
     in property <color> preview-swatch: #78BFE8;
     in property <bool> theme-dirty: false;
     in property <string> theme-error: "";
+    in property <string> contrast-summary: "";
+    in property <string> contrast-warning: "";
+    in property <bool> contrast-has-suggestion: false;
     in property <[ThemePaletteItem]> palettes: [];
 
     callback target-selected(string);
+    callback slot-selected(string);
     callback hsv-changed(float, float, float);
     callback hex-submitted(string);
     callback rgb-submitted(string, string, string);
+    callback hsl-submitted(string, string, string);
     callback save-theme();
     callback cancel-preview();
+    callback reset-slot();
     callback reset-default();
+    callback preview-suggestion();
+    callback apply-suggestion();
+    callback acknowledge-low-contrast();
     callback select-palette(string);
     callback save-custom-palette(string);
+    callback rename-custom-palette(string);
+    callback duplicate-custom-palette(string);
     callback delete-custom-palette(string);
 
     property <bool> compact-rows: root.width < 340px || HarmoniaTheme.font-scale >= 1.2;
 
     spacing: 12px;
 
+    // Simple target selector: Accent vs Background (unrestricted full palette)
     HorizontalLayout {
         spacing: 8px;
         TouchButton {
@@ -227,6 +244,99 @@ export component TouchThemeEditor inherits VerticalLayout {
         }
     }
 
+    // Synchronized H / S / L Inputs
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 2px;
+            Text { text: "H"; font-size: 11px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3); color: HarmoniaTheme.text-muted; font-weight: 600; }
+            TouchInput {
+                text <=> root.hsl-h-input;
+                show-clear: false;
+                control-height: 40px;
+                edited(v) => { root.hsl-submitted(v, root.hsl-s-input, root.hsl-l-input); }
+                accepted(v) => { root.hsl-submitted(v, root.hsl-s-input, root.hsl-l-input); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 2px;
+            Text { text: "S%"; font-size: 11px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3); color: HarmoniaTheme.text-muted; font-weight: 600; }
+            TouchInput {
+                text <=> root.hsl-s-input;
+                show-clear: false;
+                control-height: 40px;
+                edited(v) => { root.hsl-submitted(root.hsl-h-input, v, root.hsl-l-input); }
+                accepted(v) => { root.hsl-submitted(root.hsl-h-input, v, root.hsl-l-input); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 2px;
+            Text { text: "L%"; font-size: 11px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3); color: HarmoniaTheme.text-muted; font-weight: 600; }
+            TouchInput {
+                text <=> root.hsl-l-input;
+                show-clear: false;
+                control-height: 40px;
+                edited(v) => { root.hsl-submitted(root.hsl-h-input, root.hsl-s-input, v); }
+                accepted(v) => { root.hsl-submitted(root.hsl-h-input, root.hsl-s-input, v); }
+            }
+        }
+    }
+
+    if root.contrast-summary != "": Text {
+        text: root.contrast-summary;
+        font-size: 11.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.25);
+        color: HarmoniaTheme.text-secondary;
+        wrap: word-wrap;
+    }
+
+    if root.contrast-warning != "": Rectangle {
+        height: cw-col.preferred-height;
+        border-radius: HarmoniaTheme.radius-sm;
+        background: HarmoniaTheme.status-warning-bg;
+        border-width: 1px;
+        border-color: HarmoniaTheme.status-warning;
+
+        cw-col := VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            Text {
+                text: root.contrast-warning;
+                font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
+                color: HarmoniaTheme.text-primary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                if root.contrast-has-suggestion: TouchButton {
+                    horizontal-stretch: 1;
+                    text: HarmoniaStrings.theme_preview_suggestion_btn;
+                    variant: "secondary";
+                    compact: true;
+                    clicked => { root.preview-suggestion(); }
+                }
+                if root.contrast-has-suggestion: TouchButton {
+                    horizontal-stretch: 1;
+                    text: HarmoniaStrings.theme_apply_suggestion_btn;
+                    variant: "primary";
+                    compact: true;
+                    clicked => { root.apply-suggestion(); }
+                }
+            }
+            TouchButton {
+                text: HarmoniaStrings.theme_keep_colors_btn;
+                variant: "ghost";
+                compact: true;
+                clicked => { root.acknowledge-low-contrast(); }
+            }
+        }
+    }
+
     if root.theme-error != "": Rectangle {
         height: err-lbl.preferred-height + 12px;
         border-radius: HarmoniaTheme.radius-sm;
@@ -279,11 +389,22 @@ export component TouchThemeEditor inherits VerticalLayout {
                 clicked => { root.reset-default(); }
             }
         }
-        if root.theme-dirty || root.compact-rows: TouchButton {
-            text: HarmoniaStrings.theme_reset_btn;
-            variant: "secondary";
-            compact: true;
-            clicked => { root.reset-default(); }
+        HorizontalLayout {
+            spacing: 8px;
+            TouchButton {
+                horizontal-stretch: 1;
+                text: HarmoniaStrings.theme_reset_slot_btn;
+                variant: "secondary";
+                compact: true;
+                clicked => { root.reset-slot(); }
+            }
+            TouchButton {
+                horizontal-stretch: 1;
+                text: HarmoniaStrings.theme_reset_btn;
+                variant: "secondary";
+                compact: true;
+                clicked => { root.reset-default(); }
+            }
         }
     }
 
@@ -447,6 +568,24 @@ export component TouchThemeEditor inherits VerticalLayout {
             variant: "secondary";
             compact: true;
             clicked => { root.save-custom-palette(root.palette-name-input); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        TouchButton {
+            horizontal-stretch: 1;
+            text: HarmoniaStrings.theme_rename_palette_btn;
+            variant: "secondary";
+            compact: true;
+            clicked => { root.rename-custom-palette(root.palette-name-input); }
+        }
+        TouchButton {
+            horizontal-stretch: 1;
+            text: HarmoniaStrings.theme_duplicate_palette_btn;
+            variant: "secondary";
+            compact: true;
+            clicked => { root.duplicate-custom-palette(root.palette-name-input); }
         }
     }
 }

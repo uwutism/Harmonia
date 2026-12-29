@@ -72,11 +72,11 @@ fn write_test_wav(path: &Path, duration_ms: u32) {
 }
 
 const MINIMAL_PNG: &[u8] = &[
-    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
-    0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-    0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
-    0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-    0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
 ];
 
 #[test]
@@ -88,7 +88,10 @@ fn isolated_offline_startup_empty_catalog() {
     assert!(catalog.tracks.is_empty());
     assert!(catalog.albums.is_empty());
     assert!(catalog.artists.is_empty());
-    assert_eq!(lite_library::art_cache_dir(&data_dir), data_dir.join("art_cache"));
+    assert_eq!(
+        lite_library::art_cache_dir(&data_dir),
+        data_dir.join("art_cache")
+    );
     assert_eq!(
         lite_library::playlist_art_dir(&data_dir),
         data_dir.join("playlist_art")
@@ -118,7 +121,10 @@ fn recursive_scan_non_destructive_and_artwork_cache() {
     write_test_wav(&music_dir.join("$Recycle.Bin").join("skip2.wav"), 200);
 
     let res1 = lite_library::scan_music_folder(&music_dir, &data_dir, &[]);
-    assert_eq!(res1.scanned_files, 2, "only Album One files should be scanned");
+    assert_eq!(
+        res1.scanned_files, 2,
+        "only Album One files should be scanned"
+    );
     assert!(res1.error_count >= 1, "corrupt mp3 should record an error");
     assert_eq!(res1.tracks.len(), 2);
 
@@ -180,11 +186,17 @@ fn local_search_and_playlist_persistence() {
     write_test_wav(&wav1, 300);
     write_test_wav(&wav2, 300);
 
-    let catalog = lite_library::scan_music_folder(&music_dir, &data_dir, &[]).into_catalog(&music_dir);
+    let catalog =
+        lite_library::scan_music_folder(&music_dir, &data_dir, &[]).into_catalog(&music_dir);
     assert_eq!(catalog.tracks.len(), 2);
 
     // Search catalog locally.
-    let search_res = search_catalog(&catalog.artists, &catalog.albums, &catalog.tracks, "Sunrise");
+    let search_res = search_catalog(
+        &catalog.artists,
+        &catalog.albums,
+        &catalog.tracks,
+        "Sunrise",
+    );
     assert_eq!(search_res.tracks.len(), 1);
     assert_eq!(search_res.tracks[0].title, "Sunrise");
 
@@ -214,7 +226,8 @@ fn local_search_and_playlist_persistence() {
     // Remove track and delete playlist.
     let mut reloaded_mut = reloaded;
     lite_library::remove_track(&mut reloaded_mut, pl.id, e2.id).unwrap();
-    let detail_after = lite_library::resolve_playlist_detail(&reloaded_mut, pl.id, &catalog).unwrap();
+    let detail_after =
+        lite_library::resolve_playlist_detail(&reloaded_mut, pl.id, &catalog).unwrap();
     assert_eq!(detail_after.tracks.len(), 1);
 
     lite_library::delete_playlist(&mut reloaded_mut, &data_dir, pl.id).unwrap();

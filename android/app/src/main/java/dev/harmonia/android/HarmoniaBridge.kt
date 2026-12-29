@@ -101,6 +101,29 @@ object HarmoniaBridge {
     fun isLiteBuild(): Boolean = BuildConfig.IS_LITE
 
     @JvmStatic
+    fun getTailscaleStatusJson(context: Context): String {
+        val ctx = resolveContext(context) ?: context
+        return TailscaleHelper.getStatusJson(ctx)
+    }
+
+    @JvmStatic
+    fun openOrConnectTailscale(context: Context): Boolean {
+        val ctx = resolveContext(context) ?: context
+        return TailscaleHelper.openOrConnectTailscale(ctx)
+    }
+
+    fun notifyTailscaleStatusChanged(context: Context) {
+        if (isLiteBuild()) return
+        ensureLoaded()
+        if (libLoaded) {
+            try {
+                nativeOnTailscaleStatusChanged(getTailscaleStatusJson(context))
+            } catch (_: UnsatisfiedLinkError) {
+            }
+        }
+    }
+
+    @JvmStatic
     fun launchSafFolderPicker(context: Context) {
         val act = activeActivity?.get()
         if (act == null || act.isFinishing || act.isDestroyed) {
@@ -430,6 +453,9 @@ object HarmoniaBridge {
 
     @JvmStatic
     external fun nativeOnNetworkChanged(kind: String)
+
+    @JvmStatic
+    external fun nativeOnTailscaleStatusChanged(statusJson: String)
 
     @JvmStatic
     external fun nativeOnStreamInfo(trackId: String, quality: String, format: String)

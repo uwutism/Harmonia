@@ -23,7 +23,7 @@ export component TouchButton inherits Rectangle {
     background: !root.enabled
         ? (root.variant == "ghost" ? transparent : HarmoniaTheme.glass-card-bg)
         : root.variant == "primary"
-            ? (root.pressed ? HarmoniaTheme.accent-pressed : (touch.has-hover ? HarmoniaTheme.accent-bright : HarmoniaTheme.accent-primary))
+            ? (root.pressed ? HarmoniaTheme.accent-pressed : (touch.has-hover ? HarmoniaTheme.accent-bright : HarmoniaTheme.button-bg))
             : root.variant == "ghost"
                 ? (root.active ? HarmoniaTheme.accent-subtle-bg : (root.pressed ? HarmoniaTheme.glass-card-hover-bg : transparent))
                 : root.variant == "danger"
@@ -91,7 +91,7 @@ export component TouchButton inherits Rectangle {
             color: !root.enabled
                 ? HarmoniaTheme.text-disabled
                 : root.variant == "primary"
-                    ? HarmoniaTheme.text-on-accent
+                    ? HarmoniaTheme.button-fg
                     : root.variant == "danger"
                         ? HarmoniaTheme.status-error
                         : (root.active ? HarmoniaTheme.accent-active : HarmoniaTheme.text-primary);

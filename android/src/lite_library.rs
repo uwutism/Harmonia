@@ -126,7 +126,19 @@ pub fn split_artists(raw: &str) -> Vec<String> {
         return Vec::new();
     }
 
-    for token in [" feat. ", " Feat. ", " FEAT. ", " feat ", " ft. ", " Ft. ", " FT. ", " ft ", " featuring ", " Featuring ", " FEATURING "] {
+    for token in [
+        " feat. ",
+        " Feat. ",
+        " FEAT. ",
+        " feat ",
+        " ft. ",
+        " Ft. ",
+        " FT. ",
+        " ft ",
+        " featuring ",
+        " Featuring ",
+        " FEATURING ",
+    ] {
         normalized = normalized.replace(token, ";");
     }
     normalized = normalized.replace(" / ", ";").replace(", ", ";");
@@ -283,17 +295,15 @@ pub fn build_catalog_from_saf(
         }
 
         let album_artist_id = deterministic_uuid("artist", &album_artist_name.to_lowercase());
-        artist_map
-            .entry(album_artist_id)
-            .or_insert_with(|| Artist {
-                id: album_artist_id,
-                name: album_artist_name.clone(),
-                sort_name: None,
-                biography: None,
-                image_path: None,
-                created_at: now.clone(),
-                updated_at: now.clone(),
-            });
+        artist_map.entry(album_artist_id).or_insert_with(|| Artist {
+            id: album_artist_id,
+            name: album_artist_name.clone(),
+            sort_name: None,
+            biography: None,
+            image_path: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        });
 
         let album_key = format!(
             "{}::{}",
@@ -413,7 +423,12 @@ fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String>
     }
     fs::rename(&tmp_path, path).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
-        format!("failed to rename {} to {}: {}", tmp_path.display(), path.display(), e)
+        format!(
+            "failed to rename {} to {}: {}",
+            tmp_path.display(),
+            path.display(),
+            e
+        )
     })
 }
 
@@ -499,7 +514,8 @@ impl LitePlaylistStore {
         record.playlist.name = trimmed.to_string();
         if let Some(d) = description {
             let trimmed_desc = d.trim();
-            record.playlist.description = (!trimmed_desc.is_empty()).then(|| trimmed_desc.to_string());
+            record.playlist.description =
+                (!trimmed_desc.is_empty()).then(|| trimmed_desc.to_string());
         }
         record.playlist.revision += 1;
         record.playlist.updated_at = Utc::now().to_rfc3339();
@@ -576,11 +592,7 @@ impl LitePlaylistStore {
         Ok(())
     }
 
-    pub fn reorder_tracks(
-        &mut self,
-        playlist_id: Uuid,
-        entry_ids: &[Uuid],
-    ) -> Result<(), String> {
+    pub fn reorder_tracks(&mut self, playlist_id: Uuid, entry_ids: &[Uuid]) -> Result<(), String> {
         let record = self
             .playlists
             .iter_mut()
@@ -591,11 +603,8 @@ impl LitePlaylistStore {
             return Err("entry_ids length does not match playlist track count".to_string());
         }
 
-        let mut by_id: HashMap<Uuid, LitePlaylistEntryRecord> = record
-            .entries
-            .drain(..)
-            .map(|e| (e.id, e))
-            .collect();
+        let mut by_id: HashMap<Uuid, LitePlaylistEntryRecord> =
+            record.entries.drain(..).map(|e| (e.id, e)).collect();
 
         let mut reordered = Vec::with_capacity(entry_ids.len());
         for eid in entry_ids {
@@ -630,11 +639,12 @@ impl LitePlaylistStore {
         catalog_tracks: &[Track],
         catalog_albums: &[Album],
     ) -> Option<PlaylistDetail> {
-        let record = self.playlists.iter().find(|r| r.playlist.id == playlist_id)?;
-        let track_map: HashMap<Uuid, &Track> =
-            catalog_tracks.iter().map(|t| (t.id, t)).collect();
-        let album_map: HashMap<Uuid, &Album> =
-            catalog_albums.iter().map(|a| (a.id, a)).collect();
+        let record = self
+            .playlists
+            .iter()
+            .find(|r| r.playlist.id == playlist_id)?;
+        let track_map: HashMap<Uuid, &Track> = catalog_tracks.iter().map(|t| (t.id, t)).collect();
+        let album_map: HashMap<Uuid, &Album> = catalog_albums.iter().map(|a| (a.id, a)).collect();
 
         let tracks = record
             .entries
@@ -648,9 +658,7 @@ impl LitePlaylistStore {
                         .map(|c| c.name.as_str())
                         .collect::<Vec<_>>()
                         .join(", ");
-                    let album_str = album_map
-                        .get(&track.album_id)
-                        .map(|a| a.title.clone());
+                    let album_str = album_map.get(&track.album_id).map(|a| a.title.clone());
                     PlaylistTrackEntry {
                         id: entry.id,
                         playlist_id,
@@ -793,7 +801,10 @@ mod tests {
         assert_eq!(catalog.tracks[0].file_format, "mp3");
         assert_eq!(catalog.tracks[1].title, "Track Two");
         assert_eq!(catalog.tracks[1].artist_ids.len(), 2);
-        assert_eq!(catalog.albums[0].cover_path.as_deref(), Some("/cache/art1.jpg"));
+        assert_eq!(
+            catalog.albums[0].cover_path.as_deref(),
+            Some("/cache/art1.jpg")
+        );
 
         // Deterministic IDs across rebuild
         let rebuilt = build_catalog_from_saf("content://tree/music", "Music", inputs);
@@ -859,9 +870,17 @@ mod tests {
         );
 
         let mut store = LitePlaylistStore::load_playlists(&dir).unwrap();
-        let pl = store.create_playlist("Road Trip", Some("Chill".into())).unwrap();
+        let pl = store
+            .create_playlist("Road Trip", Some("Chill".into()))
+            .unwrap();
         let e1 = store
-            .add_track(pl.id, catalog.tracks[0].id, Some("Alpha".into()), None, None)
+            .add_track(
+                pl.id,
+                catalog.tracks[0].id,
+                Some("Alpha".into()),
+                None,
+                None,
+            )
             .unwrap();
         let e2 = store
             .add_track(pl.id, catalog.tracks[1].id, Some("Beta".into()), None, None)
@@ -881,7 +900,11 @@ mod tests {
 
         reloaded.remove_track(pl.id, e2.id).unwrap();
         assert_eq!(
-            reloaded.resolve_playlist_detail(pl.id, &catalog).unwrap().tracks.len(),
+            reloaded
+                .resolve_playlist_detail(pl.id, &catalog)
+                .unwrap()
+                .tracks
+                .len(),
             1
         );
 

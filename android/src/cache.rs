@@ -112,11 +112,14 @@ impl LocalCache {
         for path in [raw, thumb] {
             if let Ok(meta) = fs::metadata(&path) {
                 let len = meta.len();
-                if fs::remove_file(&path).is_ok() && self.stats_initialized.load(Ordering::Acquire) {
+                if fs::remove_file(&path).is_ok() && self.stats_initialized.load(Ordering::Acquire)
+                {
                     let prev = self.cached_bytes.load(Ordering::Relaxed);
-                    self.cached_bytes.store(prev.saturating_sub(len), Ordering::Relaxed);
+                    self.cached_bytes
+                        .store(prev.saturating_sub(len), Ordering::Relaxed);
                     let prev_c = self.cached_count.load(Ordering::Relaxed);
-                    self.cached_count.store(prev_c.saturating_sub(1), Ordering::Relaxed);
+                    self.cached_count
+                        .store(prev_c.saturating_sub(1), Ordering::Relaxed);
                 }
             }
         }
@@ -160,7 +163,9 @@ impl LocalCache {
         let _ = touch_mtime(&p);
         if self.stats_initialized.load(Ordering::Acquire) {
             let cur = self.cached_bytes.load(Ordering::Relaxed);
-            let next = cur.saturating_sub(prev_len).saturating_add(bytes.len() as u64);
+            let next = cur
+                .saturating_sub(prev_len)
+                .saturating_add(bytes.len() as u64);
             self.cached_bytes.store(next, Ordering::Relaxed);
             if !existed {
                 self.cached_count.fetch_add(1, Ordering::Relaxed);

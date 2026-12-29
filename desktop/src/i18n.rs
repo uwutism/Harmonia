@@ -390,18 +390,76 @@ pub fn format_theme_validation_error(locale: Locale, err: &ThemeValidationError)
         (Locale::En, ThemeValidationError::InvalidRgbChannel) => {
             "RGB channels must be whole integers between 0 and 255."
         }
+        (Locale::Ru, ThemeValidationError::InvalidHslChannel) => {
+            "Значения HSL: оттенок 0–360°, насыщенность и светлота 0–100%."
+        }
+        (Locale::En, ThemeValidationError::InvalidHslChannel) => {
+            "HSL values: hue 0–360°, saturation and lightness 0–100%."
+        }
         (Locale::Ru, ThemeValidationError::BackgroundTooBright) => {
-            "Слишком светлый фон: сохраняйте тёмную основу для читаемости текста."
+            "Светлая тема активна — при необходимости проверьте контраст текста ниже."
         }
         (Locale::En, ThemeValidationError::BackgroundTooBright) => {
-            "Background is too bright; keep a dark graphite base for text readability."
+            "Light background active — review text contrast suggestions below if needed."
         }
         (Locale::Ru, ThemeValidationError::InsufficientContrast) => {
-            "Выбранный цвет не обеспечивает достаточный контраст."
+            "Выбранный цвет имеет сниженный контраст. Вы можете оставить его или применить подсказку."
         }
         (Locale::En, ThemeValidationError::InsufficientContrast) => {
-            "Selected color does not provide sufficient contrast."
+            "Selected color has reduced contrast. You can keep it or apply a suggestion."
         }
+    }
+}
+
+/// Returns a human-readable localized label for each of the 21 customizable theme color slots.
+pub fn theme_slot_label(
+    locale: Locale,
+    slot: harmonia_shared::theme::ThemeColorSlot,
+) -> &'static str {
+    use harmonia_shared::theme::ThemeColorSlot as S;
+    match (locale, slot) {
+        (Locale::Ru, S::BgMain) => "Основной фон",
+        (Locale::En, S::BgMain) => "Main Background",
+        (Locale::Ru, S::BgSecondary) => "Вторичный фон",
+        (Locale::En, S::BgSecondary) => "Secondary Background",
+        (Locale::Ru, S::SurfacePrimary) => "Поверхность",
+        (Locale::En, S::SurfacePrimary) => "Primary Surface",
+        (Locale::Ru, S::SurfaceSecondary) => "Вторичная поверхность",
+        (Locale::En, S::SurfaceSecondary) => "Secondary Surface",
+        (Locale::Ru, S::SurfaceElevated) => "Приподнятая поверхность",
+        (Locale::En, S::SurfaceElevated) => "Elevated Surface",
+        (Locale::Ru, S::TextPrimary) => "Основной текст",
+        (Locale::En, S::TextPrimary) => "Primary Text",
+        (Locale::Ru, S::TextSecondary) => "Вторичный текст",
+        (Locale::En, S::TextSecondary) => "Secondary Text",
+        (Locale::Ru, S::TextMuted) => "Приглушённый текст",
+        (Locale::En, S::TextMuted) => "Muted Text",
+        (Locale::Ru, S::AccentPrimary) => "Основной акцент",
+        (Locale::En, S::AccentPrimary) => "Primary Accent",
+        (Locale::Ru, S::AccentSecondary) => "Вторичный акцент",
+        (Locale::En, S::AccentSecondary) => "Secondary Accent",
+        (Locale::Ru, S::ButtonBg) => "Фон кнопок",
+        (Locale::En, S::ButtonBg) => "Button Background",
+        (Locale::Ru, S::ButtonFg) => "Текст кнопок",
+        (Locale::En, S::ButtonFg) => "Button Text",
+        (Locale::Ru, S::IconPrimary) => "Основные иконки",
+        (Locale::En, S::IconPrimary) => "Primary Icons",
+        (Locale::Ru, S::IconSecondary) => "Вторичные иконки",
+        (Locale::En, S::IconSecondary) => "Secondary Icons",
+        (Locale::Ru, S::Border) => "Границы",
+        (Locale::En, S::Border) => "Borders",
+        (Locale::Ru, S::Divider) => "Разделители",
+        (Locale::En, S::Divider) => "Dividers",
+        (Locale::Ru, S::PlayerBackground) => "Фон плеера",
+        (Locale::En, S::PlayerBackground) => "Player Background",
+        (Locale::Ru, S::PlayerControls) => "Контролы плеера",
+        (Locale::En, S::PlayerControls) => "Player Controls",
+        (Locale::Ru, S::SelectionHover) => "Выделение / наведение",
+        (Locale::En, S::SelectionHover) => "Selection / Hover",
+        (Locale::Ru, S::NavBackground) => "Фон навигации",
+        (Locale::En, S::NavBackground) => "Navigation Background",
+        (Locale::Ru, S::CardBackground) => "Фон карточек",
+        (Locale::En, S::CardBackground) => "Card Background",
     }
 }
 
@@ -451,7 +509,9 @@ pub fn format_folder_validation_error(
             format!("Служебный каталог Harmonia нельзя выбрать как папку с музыкой: {p}")
         }
         (Locale::En, FolderValidationError::InternalAppDir(p)) => {
-            format!("Harmonia internal data/cache directory cannot be used as the music library: {p}")
+            format!(
+                "Harmonia internal data/cache directory cannot be used as the music library: {p}"
+            )
         }
     }
 }
@@ -557,10 +617,7 @@ pub fn format_artists_count(locale: Locale, count: usize) -> String {
 }
 
 /// Real non-fabricated status line for background scan progress stages (Task 7).
-pub fn format_scan_status_line(
-    locale: Locale,
-    st: &harmonia_shared::ScanProgressStatus,
-) -> String {
+pub fn format_scan_status_line(locale: Locale, st: &harmonia_shared::ScanProgressStatus) -> String {
     let stage = st.stage.trim();
     if stage.is_empty() || (stage == "idle" && !st.active) {
         return String::new();
@@ -1232,6 +1289,16 @@ pub struct UiCopy {
     pub settings_reconnect: &'static str,
     pub settings_save_connect: &'static str,
     pub settings_discover_btn: &'static str,
+    pub tailscale_title: &'static str,
+    pub tailscale_refresh: &'static str,
+    pub tailscale_copy: &'static str,
+    pub tailscale_connected_label: &'static str,
+    pub tailscale_disconnected_label: &'static str,
+    pub tailscale_not_installed_label: &'static str,
+    pub tailscale_needs_login_label: &'static str,
+    pub tailscale_action_connect: &'static str,
+    pub tailscale_action_install: &'static str,
+    pub tailscale_hint_devices: &'static str,
     pub settings_disconnect_btn: &'static str,
     pub settings_server_identity_prefix: &'static str,
     pub settings_library_title: &'static str,
@@ -1271,6 +1338,10 @@ pub struct UiCopy {
     pub appearance_custom_palettes_label: &'static str,
     pub theme_preset_default_name: &'static str,
     pub theme_preset_default_desc: &'static str,
+    pub theme_preset_soft_white_name: &'static str,
+    pub theme_preset_soft_white_desc: &'static str,
+    pub theme_preset_pearl_name: &'static str,
+    pub theme_preset_pearl_desc: &'static str,
     pub theme_preset_pure_white_name: &'static str,
     pub theme_preset_pure_white_desc: &'static str,
     pub theme_preset_soft_light_name: &'static str,
@@ -1279,7 +1350,10 @@ pub struct UiCopy {
     pub theme_preset_light_glass_desc: &'static str,
     pub theme_target_accent: &'static str,
     pub theme_target_bg: &'static str,
+    pub theme_slots_label: &'static str,
     pub theme_hex_label: &'static str,
+    pub theme_hsl_label: &'static str,
+    pub theme_reset_slot_btn: &'static str,
     pub theme_save_btn: &'static str,
     pub theme_cancel_preview_btn: &'static str,
     pub theme_reset_btn: &'static str,
@@ -1287,6 +1361,17 @@ pub struct UiCopy {
     pub theme_palettes_label: &'static str,
     pub theme_palette_name_placeholder: &'static str,
     pub theme_save_palette_btn: &'static str,
+    pub theme_rename_palette_btn: &'static str,
+    pub theme_duplicate_palette_btn: &'static str,
+    pub theme_contrast_label: &'static str,
+    pub theme_contrast_preview_btn: &'static str,
+    pub theme_contrast_apply_btn: &'static str,
+    pub theme_contrast_keep_btn: &'static str,
+    pub theme_contrast_ok: &'static str,
+    pub window_minimize: &'static str,
+    pub window_maximize: &'static str,
+    pub window_restore: &'static str,
+    pub window_close: &'static str,
 
     pub queue_title: &'static str,
     pub queue_now_playing: &'static str,
@@ -1532,7 +1617,17 @@ const RU_COPY: UiCopy = UiCopy {
     settings_status_ready: "Готово",
     settings_reconnect: "Переподключить",
     settings_save_connect: "Сохранить и подключить",
-    settings_discover_btn: "Найти в сети",
+    settings_discover_btn: "Найти (LAN / Tailscale)",
+    tailscale_title: "Tailscale",
+    tailscale_refresh: "Обновить",
+    tailscale_copy: "Копировать",
+    tailscale_connected_label: "Подключён",
+    tailscale_disconnected_label: "Отключён",
+    tailscale_not_installed_label: "Не установлен",
+    tailscale_needs_login_label: "Требуется вход",
+    tailscale_action_connect: "Подключить",
+    tailscale_action_install: "Установить",
+    tailscale_hint_devices: "Доступ через Tailscale для удалённого сопряжения",
     settings_disconnect_btn: "Сбросить токен",
     settings_server_identity_prefix: "Сервер: ",
     settings_library_title: "Медиатека и воспроизведение",
@@ -1572,6 +1667,10 @@ const RU_COPY: UiCopy = UiCopy {
     appearance_custom_palettes_label: "Пользовательские палитры",
     theme_preset_default_name: "Графит (тёмная)",
     theme_preset_default_desc: "Тёмный графит с матовым стеклом и мягким синим акцентом",
+    theme_preset_soft_white_name: "Мягкий белый",
+    theme_preset_soft_white_desc: "Рекомендуемая светлая тема без резкой яркости",
+    theme_preset_pearl_name: "Жемчуг",
+    theme_preset_pearl_desc: "Прохладные жемчужно-серые слои и мягкие тени",
     theme_preset_pure_white_name: "Чисто белая",
     theme_preset_pure_white_desc: "Контрастная белая поверхность без размытия",
     theme_preset_soft_light_name: "Мягкий свет",
@@ -1580,14 +1679,28 @@ const RU_COPY: UiCopy = UiCopy {
     theme_preset_light_glass_desc: "Полупрозрачное холодное стекло на светлой базе",
     theme_target_accent: "Акцент",
     theme_target_bg: "Фон",
+    theme_slots_label: "Цветовые слоты (21)",
     theme_hex_label: "HEX (#RRGGBB)",
+    theme_hsl_label: "HSL",
+    theme_reset_slot_btn: "Сбросить цвет",
     theme_save_btn: "Сохранить тему",
     theme_cancel_preview_btn: "Отменить",
-    theme_reset_btn: "Сбросить по умолчанию",
+    theme_reset_btn: "Сбросить тему",
     theme_preview_notice: "Предпросмотр активен (изменения не сохранены)",
     theme_palettes_label: "Сохранённые палитры",
     theme_palette_name_placeholder: "Название пользовательской палитры",
     theme_save_palette_btn: "Сохранить палитру",
+    theme_rename_palette_btn: "Переименовать",
+    theme_duplicate_palette_btn: "Дублировать",
+    theme_contrast_label: "Контрастность (WCAG)",
+    theme_contrast_preview_btn: "Предпросмотр",
+    theme_contrast_apply_btn: "Применить",
+    theme_contrast_keep_btn: "Оставить мои цвета",
+    theme_contrast_ok: "Контраст соответствует рекомендациям WCAG AA.",
+    window_minimize: "Свернуть",
+    window_maximize: "Развернуть",
+    window_restore: "Восстановить",
+    window_close: "Закрыть",
 
     queue_title: "Очередь",
     queue_now_playing: "Сейчас играет",
@@ -1833,7 +1946,17 @@ const EN_COPY: UiCopy = UiCopy {
     settings_status_ready: "Ready",
     settings_reconnect: "Reconnect",
     settings_save_connect: "Save & Connect",
-    settings_discover_btn: "Discover LAN",
+    settings_discover_btn: "Discover (LAN / Tailscale)",
+    tailscale_title: "Tailscale",
+    tailscale_refresh: "Refresh",
+    tailscale_copy: "Copy",
+    tailscale_connected_label: "Connected",
+    tailscale_disconnected_label: "Disconnected",
+    tailscale_not_installed_label: "Not installed",
+    tailscale_needs_login_label: "Sign in required",
+    tailscale_action_connect: "Connect",
+    tailscale_action_install: "Install",
+    tailscale_hint_devices: "Tailscale address for remote pairing",
     settings_disconnect_btn: "Clear Token",
     settings_server_identity_prefix: "Server: ",
     settings_library_title: "Library & Playback",
@@ -1873,6 +1996,10 @@ const EN_COPY: UiCopy = UiCopy {
     appearance_custom_palettes_label: "Custom Palettes",
     theme_preset_default_name: "Graphite Dark",
     theme_preset_default_desc: "Near-black graphite glass with matte Soft Blue",
+    theme_preset_soft_white_name: "Soft White",
+    theme_preset_soft_white_desc: "Recommended soft neutral light theme",
+    theme_preset_pearl_name: "Pearl",
+    theme_preset_pearl_desc: "Cool pearl-gray layered surfaces",
     theme_preset_pure_white_name: "Pure White",
     theme_preset_pure_white_desc: "Crisp high-clarity white without heavy blur",
     theme_preset_soft_light_name: "Soft Light",
@@ -1881,14 +2008,28 @@ const EN_COPY: UiCopy = UiCopy {
     theme_preset_light_glass_desc: "Translucent cool light glass with specular rim",
     theme_target_accent: "Accent",
     theme_target_bg: "Background",
+    theme_slots_label: "Color Slots (21)",
     theme_hex_label: "HEX (#RRGGBB)",
+    theme_hsl_label: "HSL",
+    theme_reset_slot_btn: "Reset Color",
     theme_save_btn: "Save Theme",
     theme_cancel_preview_btn: "Cancel",
-    theme_reset_btn: "Reset Default",
+    theme_reset_btn: "Reset Theme",
     theme_preview_notice: "Live preview active (not saved yet)",
     theme_palettes_label: "Saved Palettes",
     theme_palette_name_placeholder: "Custom palette name",
     theme_save_palette_btn: "Save Palette",
+    theme_rename_palette_btn: "Rename",
+    theme_duplicate_palette_btn: "Duplicate",
+    theme_contrast_label: "Contrast (WCAG)",
+    theme_contrast_preview_btn: "Preview Suggestion",
+    theme_contrast_apply_btn: "Apply Suggestion",
+    theme_contrast_keep_btn: "Keep My Colors",
+    theme_contrast_ok: "Contrast meets WCAG AA guidelines.",
+    window_minimize: "Minimize",
+    window_maximize: "Maximize",
+    window_restore: "Restore",
+    window_close: "Close",
 
     queue_title: "Queue",
     queue_now_playing: "Now Playing",

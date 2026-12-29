@@ -12,9 +12,12 @@ import {
     DiscoveredServerItem,
     LanguageOption,
     ThemePaletteItem,
+    ThemeColorSlotItem,
+    ContrastIssueItem,
     PlaylistItem,
     PlaylistTrackItem,
 } from "types.slint";
+import { HarmoniaTitleBar } from "components/title_bar.slint";
 import { GlassSidebar } from "components/sidebar.slint";
 import { GlassSpecularRim } from "components/glass_panel.slint";
 import { GlassTopBar } from "components/top_bar.slint";
@@ -53,6 +56,8 @@ export {
     DiscoveredServerItem,
     LanguageOption,
     ThemePaletteItem,
+    ThemeColorSlotItem,
+    ContrastIssueItem,
     PlaylistItem,
     PlaylistTrackItem,
     HarmoniaStrings,
@@ -62,6 +67,11 @@ export component App inherits Window {
     // ---- Connection, Localization & Navigation State ----
     // Tabs: 0=Home, 1=Search, 2=Albums, 3=Artists, 4=Tracks, 5=Devices, 6=Settings
     in-out property <bool> is_lite: false;
+    in-out property <string> edition_badge: "";
+    in-out property <bool> window_maximized: false;
+    in-out property <bool> window_focused: true;
+    in-out property <bool> window_max_hovered: false;
+    in-out property <bool> window_max_pressed: false;
     in-out property <int> active_tab: 0;
     in-out property <bool> poc_animate: false;
     in-out property <bool> poc_modal_open: false;
@@ -72,11 +82,18 @@ export component App inherits Window {
     in-out property <string> reduced_motion_mode: "system";
     in-out property <bool> effective_reduced_motion: false;
     in-out property <string> theme_target: "accent";
+    in-out property <string> theme_active_slot_id: "accent_primary";
+    in-out property <[ThemeColorSlotItem]> theme_slots: [];
     in-out property <string> theme_hex_input: "#78BFE8";
     in-out property <string> theme_rgb_r: "120";
     in-out property <string> theme_rgb_g: "191";
     in-out property <string> theme_rgb_b: "232";
+    in-out property <string> theme_hsl_h: "202";
+    in-out property <string> theme_hsl_s: "71";
+    in-out property <string> theme_hsl_l: "69";
     in-out property <string> theme_palette_name: "";
+    in-out property <string> theme_active_palette_id: "default";
+    in-out property <bool> theme_active_palette_is_builtin: true;
     in-out property <float> theme_picker_h: 202.0;
     in-out property <float> theme_picker_s: 0.48;
     in-out property <float> theme_picker_v: 0.91;
@@ -84,6 +101,9 @@ export component App inherits Window {
     in-out property <color> theme_preview_swatch: #78BFE8;
     in-out property <bool> theme_dirty: false;
     in-out property <string> theme_error: "";
+    in-out property <string> theme_contrast_summary: "";
+    in-out property <[ContrastIssueItem]> theme_contrast_issues: [];
+    in-out property <bool> theme_allow_low_contrast: false;
     in-out property <[ThemePaletteItem]> theme_palettes: [];
     in-out property <string> library_indexed_dir: "";
     in-out property <string> library_selected_dir: "";
@@ -105,6 +125,11 @@ export component App inherits Window {
     in-out property <[DiscoveredServerItem]> discovered_servers: [];
     in-out property <bool> discovering_servers: false;
     in-out property <string> discovery_status: "";
+    in-out property <string> tailscale_status_text: "";
+    in-out property <string> tailscale_address: "";
+    in-out property <bool> tailscale_connected: false;
+    in-out property <bool> tailscale_installed: false;
+    in-out property <string> tailscale_action_label: "";
     in-out property <string> library_summary: "";
     in-out property <string> albums_subtitle: "";
     in-out property <string> tracks_subtitle: "";
@@ -249,10 +274,16 @@ export component App inherits Window {
     in-out property <string> context_target_artist_id: "";
 
     // ---- Callbacks wired to Rust backend ----
+    callback window_minimize();
+    callback window_maximize();
+    callback window_close();
     callback connect();
     callback discover_servers();
     callback select_discovered_server(string);
     callback disconnect_server();
+    callback tailscale_action();
+    callback refresh_tailscale();
+    callback copy_tailscale_address();
     callback refresh_library();
     callback scan_library();
     callback cancel_scan();
@@ -307,14 +338,22 @@ export component App inherits Window {
     callback set_appearance_mode(string);
     callback set_reduced_motion_mode(string);
     callback theme_target_selected(string);
+    callback theme_slot_selected(string);
     callback theme_hsv_changed(float, float, float);
     callback theme_hex_submitted(string);
     callback theme_rgb_submitted(string, string, string);
+    callback theme_hsl_submitted(string, string, string);
+    callback theme_reset_slot();
+    callback theme_preview_contrast(string);
+    callback theme_apply_contrast(string);
+    callback theme_keep_colors();
     callback theme_save();
     callback theme_cancel_preview();
     callback theme_reset_default();
     callback theme_select_palette(string);
     callback theme_save_palette(string);
+    callback theme_rename_palette(string, string);
+    callback theme_duplicate_palette(string);
     callback theme_delete_palette(string);
     callback select_playlist(string);
     callback back_to_playlists();
@@ -481,12 +520,28 @@ export component App inherits Window {
                 background: @radial-gradient(circle, HarmoniaTheme.ambient-glow-secondary 0%, transparent 72%);
             }
 
+            // Integrated Custom Windows Title Bar (native hit-test via window_chrome.rs)
+            HarmoniaTitleBar {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                app-title: HarmoniaStrings.app_title;
+                edition-badge: root.edition_badge;
+                window-maximized: root.window_maximized;
+                window-focused: root.window_focused;
+                max-hovered: root.window_max_hovered;
+                max-pressed: root.window_max_pressed;
+                minimize-clicked => { root.window_minimize(); }
+                maximize-clicked => { root.window_maximize(); }
+                close-clicked => { root.window_close(); }
+            }
+
             // Upper Area: Left Library Rail (stops above floating player) + Full-Height Stage + Optional Queue Drawer
             HorizontalLayout {
                 x: 10px;
-                y: 10px;
+                y: 48px;
                 width: parent.width - 20px;
-                height: parent.height - 20px;
+                height: parent.height - 58px;
                 spacing: 10px;
 
                 VerticalLayout {
@@ -759,6 +814,9 @@ export component App inherits Window {
                                 pairing-status: root.pairing_status;
                                 pairing-server-url <=> root.pairing_server_url;
                                 pairing-qr-warning: root.pairing_qr_warning;
+                                tailscale-connected: root.tailscale_connected;
+                                tailscale-status-text: root.tailscale_status_text;
+                                tailscale-address: root.tailscale_address;
                                 approval-device-id: root.approval_device_id;
                                 approval-capability: root.approval_capability;
                                 approval-countdown: root.approval_countdown;
@@ -817,16 +875,28 @@ export component App inherits Window {
                                 discovery-status: root.discovery_status;
                                 connected: root.is-connected;
                                 is-lite: root.is_lite;
+                                tailscale-status-text: root.tailscale_status_text;
+                                tailscale-address: root.tailscale_address;
+                                tailscale-connected: root.tailscale_connected;
+                                tailscale-installed: root.tailscale_installed;
+                                tailscale-action-label: root.tailscale_action_label;
                                 current-locale: root.current_locale;
                                 available-languages: root.available_languages;
                                 appearance-mode: root.appearance_mode;
                                 reduced-motion-mode: root.reduced_motion_mode;
                                 theme-target: root.theme_target;
+                                theme-active-slot-id: root.theme_active_slot_id;
+                                theme-slots: root.theme_slots;
                                 theme-hex-input <=> root.theme_hex_input;
                                 theme-rgb-r <=> root.theme_rgb_r;
                                 theme-rgb-g <=> root.theme_rgb_g;
                                 theme-rgb-b <=> root.theme_rgb_b;
+                                theme-hsl-h <=> root.theme_hsl_h;
+                                theme-hsl-s <=> root.theme_hsl_s;
+                                theme-hsl-l <=> root.theme_hsl_l;
                                 theme-palette-name <=> root.theme_palette_name;
+                                theme-active-palette-id: root.theme_active_palette_id;
+                                theme-active-palette-is-builtin: root.theme_active_palette_is_builtin;
                                 theme-picker-h: root.theme_picker_h;
                                 theme-picker-s: root.theme_picker_s;
                                 theme-picker-v: root.theme_picker_v;
@@ -834,6 +904,9 @@ export component App inherits Window {
                                 theme-preview-swatch: root.theme_preview_swatch;
                                 theme-dirty: root.theme_dirty;
                                 theme-error: root.theme_error;
+                                theme-contrast-summary: root.theme_contrast_summary;
+                                theme-contrast-issues: root.theme_contrast_issues;
+                                theme-allow-low-contrast: root.theme_allow_low_contrast;
                                 theme-palettes: root.theme_palettes;
                                 library-indexed-dir: root.library_indexed_dir;
                                 library-selected-dir: root.library_selected_dir;
@@ -852,6 +925,9 @@ export component App inherits Window {
                                 discover-servers => { root.discover_servers(); }
                                 select-discovered(url) => { root.select_discovered_server(url); }
                                 disconnect-clicked => { root.disconnect_server(); }
+                                tailscale-action => { root.tailscale_action(); }
+                                refresh-tailscale => { root.refresh_tailscale(); }
+                                copy-tailscale-address => { root.copy_tailscale_address(); }
                                 scan-library => { root.scan_library(); }
                                 cancel-scan => { root.cancel_scan(); }
                                 browse-library-folder => { root.browse_library_folder(); }
@@ -862,14 +938,22 @@ export component App inherits Window {
                                 appearance-mode-selected(m) => { root.set_appearance_mode(m); }
                                 reduced-motion-selected(m) => { root.set_reduced_motion_mode(m); }
                                 theme-target-selected(t) => { root.theme_target_selected(t); }
+                                theme-slot-selected(id) => { root.theme_slot_selected(id); }
                                 theme-hsv-changed(h, s, v) => { root.theme_hsv_changed(h, s, v); }
                                 theme-hex-submitted(hex) => { root.theme_hex_submitted(hex); }
                                 theme-rgb-submitted(r, g, b) => { root.theme_rgb_submitted(r, g, b); }
+                                theme-hsl-submitted(h, s, l) => { root.theme_hsl_submitted(h, s, l); }
+                                theme-reset-slot => { root.theme_reset_slot(); }
+                                theme-preview-contrast(id) => { root.theme_preview_contrast(id); }
+                                theme-apply-contrast(id) => { root.theme_apply_contrast(id); }
+                                theme-keep-colors => { root.theme_keep_colors(); }
                                 theme-save => { root.theme_save(); }
                                 theme-cancel-preview => { root.theme_cancel_preview(); }
                                 theme-reset-default => { root.theme_reset_default(); }
                                 theme-select-palette(id) => { root.theme_select_palette(id); }
                                 theme-save-palette(name) => { root.theme_save_palette(name); }
+                                theme-rename-palette(id, name) => { root.theme_rename_palette(id, name); }
+                                theme-duplicate-palette(id) => { root.theme_duplicate_palette(id); }
                                 theme-delete-palette(id) => { root.theme_delete_palette(id); }
                             }
 

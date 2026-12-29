@@ -105,7 +105,10 @@ async fn send_req(
     if let Some(r) = range {
         builder = builder.header("Range", r);
     }
-    app.clone().oneshot(builder.body(Body::empty()).unwrap()).await.unwrap()
+    app.clone()
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -137,7 +140,13 @@ async fn stream_capabilities_and_auth_enforced() {
     .await
     .unwrap();
 
-    let caps_res = send_req(&app, "/api/v1/stream/capabilities", Some(device_token), None).await;
+    let caps_res = send_req(
+        &app,
+        "/api/v1/stream/capabilities",
+        Some(device_token),
+        None,
+    )
+    .await;
     assert_eq!(caps_res.status(), StatusCode::OK);
     let body = to_bytes(caps_res.into_body(), usize::MAX).await.unwrap();
     let caps: DownloadCapabilities = serde_json::from_slice(&body).unwrap();
@@ -180,13 +189,25 @@ async fn stream_quality_transcodes_with_range_and_skips_redundant_mp3() {
     let app = app_with_probe(&state, None);
 
     // 1. Default / original quality
-    let orig = send_req(&app, &format!("/api/v1/stream/{}", track_id), Some(OPERATOR_TOKEN), None).await;
+    let orig = send_req(
+        &app,
+        &format!("/api/v1/stream/{}", track_id),
+        Some(OPERATOR_TOKEN),
+        None,
+    )
+    .await;
     assert_eq!(orig.status(), StatusCode::OK);
     assert_eq!(
         orig.headers().get("X-Harmonia-Stream-Quality").unwrap(),
         "original"
     );
-    let orig_etag = orig.headers().get("ETag").unwrap().to_str().unwrap().to_string();
+    let orig_etag = orig
+        .headers()
+        .get("ETag")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     let orig_body = to_bytes(orig.into_body(), usize::MAX).await.unwrap();
     assert_eq!(orig_body.as_ref(), wav_bytes.as_slice());
 
@@ -261,7 +282,9 @@ async fn stream_quality_transcodes_with_range_and_skips_redundant_mp3() {
             .unwrap(),
         "original"
     );
-    let served = to_bytes(no_retranscode.into_body(), usize::MAX).await.unwrap();
+    let served = to_bytes(no_retranscode.into_body(), usize::MAX)
+        .await
+        .unwrap();
     assert_eq!(served.as_ref(), &mp3_bytes[..]);
 
     let _ = std::fs::remove_dir_all(root);
@@ -307,7 +330,12 @@ async fn cached_transcode_serves_before_probe_with_range_416_and_etag() {
     .await;
     assert_eq!(cached_stream.status(), StatusCode::OK);
     assert_eq!(
-        cached_stream.headers().get("ETag").unwrap().to_str().unwrap(),
+        cached_stream
+            .headers()
+            .get("ETag")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         expected_etag
     );
     assert_eq!(
@@ -321,7 +349,9 @@ async fn cached_transcode_serves_before_probe_with_range_416_and_etag() {
         cached_stream.headers().get("Content-Type").unwrap(),
         "audio/mpeg"
     );
-    let cached_body = to_bytes(cached_stream.into_body(), usize::MAX).await.unwrap();
+    let cached_body = to_bytes(cached_stream.into_body(), usize::MAX)
+        .await
+        .unwrap();
     assert_eq!(cached_body, mp3_bytes);
 
     // Range 206 on cached stream
@@ -334,7 +364,12 @@ async fn cached_transcode_serves_before_probe_with_range_416_and_etag() {
     .await;
     assert_eq!(range_res.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(
-        range_res.headers().get("Content-Range").unwrap().to_str().unwrap(),
+        range_res
+            .headers()
+            .get("Content-Range")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         format!("bytes 0-127/{}", mp3_bytes.len())
     );
     assert_eq!(
@@ -354,7 +389,11 @@ async fn cached_transcode_serves_before_probe_with_range_416_and_etag() {
     .await;
     assert_eq!(r416.status(), StatusCode::RANGE_NOT_SATISFIABLE);
     assert_eq!(
-        r416.headers().get("Content-Range").unwrap().to_str().unwrap(),
+        r416.headers()
+            .get("Content-Range")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         format!("bytes */{}", mp3_bytes.len())
     );
 
@@ -425,7 +464,9 @@ async fn non_ascii_content_disposition_and_download_skip_redundant_mp3() {
     // Mixed Latin + accented non-ASCII keeps readable ASCII fallback + RFC 5987 UTF-8
     let mixed = harmonia::audio::transcode::content_disposition_attachment("Björk - Jóga.mp3");
     assert!(mixed.is_ascii());
-    assert!(mixed.starts_with("attachment; filename=\"Bj_rk - J_ga.mp3\"; filename*=UTF-8''Bj%C3%B6rk"));
+    assert!(
+        mixed.starts_with("attachment; filename=\"Bj_rk - J_ga.mp3\"; filename*=UTF-8''Bj%C3%B6rk")
+    );
 
     // Generate a 192 kbps MP3 file and scan it as a source track
     let app_live = app_with_probe(&state, None);
@@ -459,7 +500,13 @@ async fn non_ascii_content_disposition_and_download_skip_redundant_mp3() {
     )
     .await;
     assert_eq!(dl_skip.status(), StatusCode::OK);
-    let etag = dl_skip.headers().get("ETag").unwrap().to_str().unwrap().to_string();
+    let etag = dl_skip
+        .headers()
+        .get("ETag")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     assert!(
         etag.contains("-original-"),
         "expected original ETag when skipping redundant MP3 transcode, got {}",
@@ -478,9 +525,17 @@ async fn non_ascii_content_disposition_and_download_skip_redundant_mp3() {
     )
     .await;
     assert_eq!(dl_range.status(), StatusCode::PARTIAL_CONTENT);
-    assert_eq!(dl_range.headers().get("ETag").unwrap().to_str().unwrap(), etag);
     assert_eq!(
-        dl_range.headers().get("Content-Range").unwrap().to_str().unwrap(),
+        dl_range.headers().get("ETag").unwrap().to_str().unwrap(),
+        etag
+    );
+    assert_eq!(
+        dl_range
+            .headers()
+            .get("Content-Range")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         format!("bytes 0-63/{}", mp3_bytes.len())
     );
 

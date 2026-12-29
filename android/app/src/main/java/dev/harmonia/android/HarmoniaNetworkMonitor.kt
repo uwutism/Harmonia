@@ -243,6 +243,7 @@ internal object HarmoniaNetworkMonitor {
             lastKind = snap.kind
             lastSnapshot = snap
             HarmoniaBridge.nativeOnNetworkChanged(snap.kind)
+            appCtx?.let { HarmoniaBridge.notifyTailscaleStatusChanged(it) }
         },
     )
 

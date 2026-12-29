@@ -22,6 +22,8 @@ android/app/src/*/jniLibs/
 *.jks
 
 # Release staging, historical backups, and local runtime state
+release/
+release-exp/
 builded_by_*/
 backuped_*/
 backups/

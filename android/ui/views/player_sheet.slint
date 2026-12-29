@@ -169,7 +169,7 @@ component ArtworkShowcase inherits Rectangle {
     in property <length> icon-size: 56px;
 
     border-radius: root.card-radius;
-    background: HarmoniaTheme.surface-card;
+    background: HarmoniaTheme.card-background;
     drop-shadow-blur: 28px;
     drop-shadow-offset-y: 12px;
     drop-shadow-color: HarmoniaTheme.shadow-modal;
@@ -178,7 +178,7 @@ component ArtworkShowcase inherits Rectangle {
         width: 100%;
         height: 100%;
         border-radius: root.card-radius;
-        background: HarmoniaTheme.surface-card;
+        background: HarmoniaTheme.card-background;
         border-width: 1px;
         border-color: HarmoniaTheme.border-subtle;
         clip: true;
@@ -195,7 +195,7 @@ component ArtworkShowcase inherits Rectangle {
             width: 100%;
             height: 100%;
             opacity: root.has-artwork ? 0.0 : 1.0;
-            background: @linear-gradient(145deg, HarmoniaTheme.surface-elevated 0%, HarmoniaTheme.surface-secondary 100%);
+            background: @linear-gradient(145deg, HarmoniaTheme.surface-elevated 0%, HarmoniaTheme.card-background 100%);
             animate opacity { duration: HarmoniaTheme.dur-artwork; easing: ease-out; }
             IconTracks {
                 x: (parent.width - root.icon-size) / 2;
@@ -262,7 +262,7 @@ component HarmoniaSeekBar inherits VerticalLayout {
             width: parent.width;
             height: parent.track-h;
             border-radius: self.height / 2;
-            background: HarmoniaTheme.is-light ? HarmoniaTheme.surface-hover : HarmoniaTheme.surface-elevated;
+            background: HarmoniaTheme.is-light ? HarmoniaTheme.border-standard : HarmoniaTheme.surface-elevated;
             clip: true;
 
             animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
@@ -294,8 +294,8 @@ component HarmoniaSeekBar inherits VerticalLayout {
             height: hit.knob-size;
             border-radius: hit.knob-size / 2;
             background: root.is-dragging
-                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
-                : (HarmoniaTheme.is-light ? HarmoniaTheme.surface-card : HarmoniaTheme.text-primary);
+                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
+                : (HarmoniaTheme.is-light ? HarmoniaTheme.card-background : HarmoniaTheme.text-primary);
             border-width: 2px;
             border-color: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.bg-main;
             drop-shadow-blur: 6px;
@@ -579,7 +579,7 @@ export component PlayerSheet inherits Rectangle {
                             width: 20px;
                             height: 20px;
                             icon-color: root.queue-count > 0
-                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                 : HarmoniaTheme.icon-secondary;
                         }
                     }
@@ -699,8 +699,8 @@ export component PlayerSheet inherits Rectangle {
                         background: root.quality-picker-open && !root.is-lite
                             ? HarmoniaTheme.accent-subtle-bg
                             : HarmoniaTheme.surface-secondary;
-                        border-width: root.quality-picker-open && !root.is-lite ? 1px : 0px;
-                        border-color: HarmoniaTheme.accent-border;
+                        border-width: root.quality-picker-open && !root.is-lite ? 1px : 1px;
+                        border-color: root.quality-picker-open && !root.is-lite ? HarmoniaTheme.accent-border : HarmoniaTheme.border-subtle;
                         clip: true;
                         animate background { duration: HarmoniaTheme.dur-state; easing: ease-out; }
                         MobileGlassRim {
@@ -839,9 +839,19 @@ export component PlayerSheet inherits Rectangle {
                             width: 20px;
                             height: 20px;
                             icon-color: root.shuffle-enabled
-                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                 : HarmoniaTheme.icon-secondary;
                         }
+                    }
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height - 5px;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary;
+                        opacity: root.shuffle-enabled ? 1.0 : 0.0;
+                        animate opacity { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
                     }
                 }
 
@@ -871,29 +881,60 @@ export component PlayerSheet inherits Rectangle {
                 Rectangle {
                     width: root.is-compact-height ? 60px : 70px;
                     height: self.width;
-                    p-play-btn := TouchIconButton {
+                    p-play-btn := Rectangle {
                         property <length> base-size: root.is-compact-height ? 60px : 70px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        size: (p-play-btn.pressed && HarmoniaTheme.motion-enable-scale) ? (self.base-size - 5px) : self.base-size;
-                        solid-accent: true;
-                        label: HarmoniaStrings.play_now;
-                        clicked => { root.toggle-play-pause(); }
+                        width: (p-play-touch.pressed && HarmoniaTheme.motion-enable-scale) ? (self.base-size - 5px) : self.base-size;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: HarmoniaTheme.button-bg;
+                        border-width: p-play-focus.has-focus ? 2px : 1px;
+                        border-color: p-play-focus.has-focus
+                            ? HarmoniaTheme.accent-active
+                            : (root.playing ? HarmoniaTheme.accent-secondary : HarmoniaTheme.accent-border);
+                        opacity: p-play-touch.pressed ? 0.88 : 1.0;
+                        drop-shadow-blur: 16px;
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-color: HarmoniaTheme.shadow-card;
+                        accessible-role: button;
+                        accessible-label: HarmoniaStrings.play_now;
                         animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
                         animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                        animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                        animate border-color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                        animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+                        p-play-focus := FocusScope {
+                            width: 100%;
+                            height: 100%;
+                            key-pressed(ev) => {
+                                if ev.text == Key.Return || ev.text == " " {
+                                    root.toggle-play-pause();
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+
+                        p-play-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-play-pause(); }
+                        }
+
                         if root.playing: IconPause {
                             x: (parent.width - 28px) / 2;
                             y: (parent.height - 28px) / 2;
                             width: 28px;
                             height: 28px;
-                            icon-color: HarmoniaTheme.text-on-accent;
+                            icon-color: HarmoniaTheme.button-fg;
                         }
                         if !root.playing: IconPlay {
                             x: (parent.width - 28px) / 2 + 2px;
                             y: (parent.height - 28px) / 2;
                             width: 28px;
                             height: 28px;
-                            icon-color: HarmoniaTheme.text-on-accent;
+                            icon-color: HarmoniaTheme.button-fg;
                         }
                     }
                 }
@@ -941,9 +982,19 @@ export component PlayerSheet inherits Rectangle {
                             width: 20px;
                             height: 20px;
                             icon-color: root.repeat-mode != "off"
-                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                 : HarmoniaTheme.icon-secondary;
                         }
+                    }
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height - 5px;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary;
+                        opacity: root.repeat-mode != "off" ? 1.0 : 0.0;
+                        animate opacity { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
                     }
                     if root.repeat-mode == "one": Rectangle {
                         x: parent.width - 14px;
@@ -1112,9 +1163,19 @@ export component PlayerSheet inherits Rectangle {
                                 width: 18px;
                                 height: 18px;
                                 icon-color: root.shuffle-enabled
-                                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                     : HarmoniaTheme.icon-secondary;
                             }
+                        }
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - 4px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary;
+                            opacity: root.shuffle-enabled ? 1.0 : 0.0;
+                            animate opacity { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
                         }
                     }
                     Rectangle {
@@ -1141,28 +1202,59 @@ export component PlayerSheet inherits Rectangle {
                     Rectangle {
                         width: 56px;
                         height: 56px;
-                        l-play-btn := TouchIconButton {
+                        l-play-btn := Rectangle {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
-                            size: (l-play-btn.pressed && HarmoniaTheme.motion-enable-scale) ? 51px : 56px;
-                            solid-accent: true;
-                            label: HarmoniaStrings.play_now;
-                            clicked => { root.toggle-play-pause(); }
+                            width: (l-play-touch.pressed && HarmoniaTheme.motion-enable-scale) ? 51px : 56px;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            background: HarmoniaTheme.button-bg;
+                            border-width: l-play-focus.has-focus ? 2px : 1px;
+                            border-color: l-play-focus.has-focus
+                                ? HarmoniaTheme.accent-active
+                                : (root.playing ? HarmoniaTheme.accent-secondary : HarmoniaTheme.accent-border);
+                            opacity: l-play-touch.pressed ? 0.88 : 1.0;
+                            drop-shadow-blur: 14px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: HarmoniaTheme.shadow-card;
+                            accessible-role: button;
+                            accessible-label: HarmoniaStrings.play_now;
                             animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
                             animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                            animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                            animate border-color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                            animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+                            l-play-focus := FocusScope {
+                                width: 100%;
+                                height: 100%;
+                                key-pressed(ev) => {
+                                    if ev.text == Key.Return || ev.text == " " {
+                                        root.toggle-play-pause();
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                            }
+
+                            l-play-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-play-pause(); }
+                            }
+
                             if root.playing: IconPause {
                                 x: (parent.width - 24px) / 2;
                                 y: (parent.height - 24px) / 2;
                                 width: 24px;
                                 height: 24px;
-                                icon-color: HarmoniaTheme.text-on-accent;
+                                icon-color: HarmoniaTheme.button-fg;
                             }
                             if !root.playing: IconPlay {
                                 x: (parent.width - 24px) / 2 + 1px;
                                 y: (parent.height - 24px) / 2;
                                 width: 24px;
                                 height: 24px;
-                                icon-color: HarmoniaTheme.text-on-accent;
+                                icon-color: HarmoniaTheme.button-fg;
                             }
                         }
                     }
@@ -1206,9 +1298,19 @@ export component PlayerSheet inherits Rectangle {
                                 width: 18px;
                                 height: 18px;
                                 icon-color: root.repeat-mode != "off"
-                                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                     : HarmoniaTheme.icon-secondary;
                             }
+                        }
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - 4px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary;
+                            opacity: root.repeat-mode != "off" ? 1.0 : 0.0;
+                            animate opacity { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
                         }
                         if root.repeat-mode == "one": Rectangle {
                             x: parent.width - 13px;

@@ -71,11 +71,7 @@ async fn serve_discovery_socket_inner(
 
     let mut buf = [0u8; 512];
     loop {
-        if shutdown_rx
-            .as_ref()
-            .map(|rx| *rx.borrow())
-            .unwrap_or(false)
-        {
+        if shutdown_rx.as_ref().map(|rx| *rx.borrow()).unwrap_or(false) {
             break;
         }
         tokio::select! {
@@ -117,7 +113,7 @@ async fn start_discovery_responder_inner(
     advertised_urls: Vec<String>,
     shutdown_rx: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let bind_ip = if state.config.host == "127.0.0.1" {
+    let bind_ip = if state.config.bind_host() == "127.0.0.1" {
         Ipv4Addr::LOCALHOST
     } else {
         Ipv4Addr::UNSPECIFIED

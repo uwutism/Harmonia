@@ -126,6 +126,10 @@ impl EmbeddedServer {
         self.handle.remote_urls.first().map(String::as_str)
     }
 
+    pub fn remote_urls(&self) -> &[String] {
+        &self.handle.remote_urls
+    }
+
     #[allow(dead_code)]
     pub fn port(&self) -> u16 {
         self.handle.port
@@ -202,7 +206,9 @@ fn resolve_data_dir() -> Result<PathBuf, String> {
             .ok()
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| "Neither XDG_DATA_HOME nor HOME environment variable is set".to_string())?;
+            .ok_or_else(|| {
+                "Neither XDG_DATA_HOME nor HOME environment variable is set".to_string()
+            })?;
         Ok(PathBuf::from(home)
             .join(".local")
             .join("share")
@@ -247,9 +253,9 @@ fn load_or_create_config(data_dir: &Path) -> Result<(harmonia::config::Config, S
     if let Ok(raw_port) = std::env::var("HARMONIA_EMBEDDED_PORT") {
         let trimmed = raw_port.trim();
         if !trimmed.is_empty() {
-            let port: u16 = trimmed.parse().map_err(|e| {
-                format!("Invalid HARMONIA_EMBEDDED_PORT '{}': {}", trimmed, e)
-            })?;
+            let port: u16 = trimmed
+                .parse()
+                .map_err(|e| format!("Invalid HARMONIA_EMBEDDED_PORT '{}': {}", trimmed, e))?;
             if port == 0 {
                 return Err("HARMONIA_EMBEDDED_PORT must be non-zero".to_string());
             }
@@ -293,11 +299,12 @@ fn verify_health(rt: &tokio::runtime::Runtime, base_url: &str) -> Result<(), Str
             .build()
             .map_err(|e| format!("Failed to build health check HTTP client: {}", e))?;
 
-        client
-            .get(&health_url)
-            .send()
-            .await
-            .map_err(|e| format!("Embedded server health check failed for {}: {}", health_url, e))
+        client.get(&health_url).send().await.map_err(|e| {
+            format!(
+                "Embedded server health check failed for {}: {}",
+                health_url, e
+            )
+        })
     })?;
 
     if resp.status() != reqwest::StatusCode::OK {

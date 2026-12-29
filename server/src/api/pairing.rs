@@ -1131,11 +1131,10 @@ pub async fn delete_all_revoked_devices(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Value>, ApiError> {
     let mut tx = state.db.begin().await.map_err(db_err)?;
-    let ids: Vec<(String,)> =
-        sqlx::query_as("SELECT id FROM devices WHERE revoked_at IS NOT NULL")
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db_err)?;
+    let ids: Vec<(String,)> = sqlx::query_as("SELECT id FROM devices WHERE revoked_at IS NOT NULL")
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
     let deleted_ids: Vec<String> = ids.into_iter().map(|(id,)| id).collect();
     if !deleted_ids.is_empty() {

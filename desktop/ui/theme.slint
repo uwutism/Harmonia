@@ -15,6 +15,12 @@ export global HarmoniaTheme {
     in-out property <color> bg-secondary: #0B0F14;
     in-out property <color> bg-topbar: #0C1117;
     in-out property <color> bg-stage: #0D1217B8;
+    in-out property <color> titlebar-bg: #0B0F14;
+    in-out property <color> titlebar-fg: #F2F6F8;
+    in-out property <color> nav-background: #0B0F14;
+    in-out property <color> card-background: #141B23;
+    in-out property <color> button-bg: #78BFE8;
+    in-out property <color> button-fg: #071018;
 
     // ---- Tier 2: Elevated & Interactive Surfaces (Tonal Depth Over Borders) ----
     in-out property <color> surface-card: #141B23;
@@ -80,6 +86,7 @@ export global HarmoniaTheme {
 
     // ---- Soft-Blue Controlled Accent System (Sole Interactive Accent; Customizable) ----
     in-out property <color> accent-primary: #78BFE8;
+    in-out property <color> accent-secondary: #4B8FB8;
     in-out property <color> accent-bright: #9AD5F5;
     in-out property <color> accent-hover: #9AD5F5;
     in-out property <color> accent-highlight: #B9E5FA;
@@ -137,11 +144,15 @@ export global HarmoniaTheme {
 
     // ---- Centralized Motion System (Driven by harmonia_shared::motion::MotionSpec) ----
     in-out property <bool> reduced-motion: false;
-    in-out property <duration> dur-press: 120ms;
+    in-out property <duration> dur-press: 110ms;
+    in-out property <duration> dur-hover: 125ms;
+    in-out property <duration> dur-toggle: 150ms;
     in-out property <duration> dur-state: 160ms;
     in-out property <duration> dur-popover: 190ms;
     in-out property <duration> dur-dialog: 210ms;
+    in-out property <duration> dur-card-expand: 220ms;
     in-out property <duration> dur-screen: 240ms;
+    in-out property <duration> dur-large-panel: 260ms;
     in-out property <duration> dur-player-expand: 280ms;
     in-out property <duration> dur-artwork: 290ms;
     in-out property <length> motion-slide-sm: 8px;
@@ -150,7 +161,6 @@ export global HarmoniaTheme {
     in-out property <bool> motion-enable-scale: true;
 
     // ---- Legacy Motion Duration Aliases (Updated alongside MotionSpec) ----
-    in-out property <duration> dur-hover: 160ms;
     in-out property <duration> dur-icon: 160ms;
     in-out property <duration> dur-card: 190ms;
     in-out property <duration> dur-nav: 190ms;

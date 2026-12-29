@@ -587,14 +587,15 @@ async fn run_scan_inner(
     let mut work_items: Vec<WorkCandidate> = Vec::with_capacity(work_items_raw.len());
     let mut skipped_files = 0usize;
     for cand in work_items_raw {
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .open(&cand.file.path)
-        {
+        match std::fs::OpenOptions::new().read(true).open(&cand.file.path) {
             Ok(_) => work_items.push(cand),
             Err(e) => {
                 skipped_files += 1;
-                let msg = format!("skipped unreadable file {}: {}", cand.file.path.display(), e);
+                let msg = format!(
+                    "skipped unreadable file {}: {}",
+                    cand.file.path.display(),
+                    e
+                );
                 tracing::warn!("{}", msg);
                 push_bounded_error(&mut errors, msg);
             }

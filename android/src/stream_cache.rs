@@ -112,7 +112,10 @@ fn is_open_cancelled(open_token: u64) -> bool {
     if open_token == 0 {
         return false;
     }
-    cancelled_open_tokens().lock().unwrap().contains(&open_token)
+    cancelled_open_tokens()
+        .lock()
+        .unwrap()
+        .contains(&open_token)
 }
 
 fn clear_open_token(open_token: u64) {
@@ -121,10 +124,7 @@ fn clear_open_token(open_token: u64) {
     }
 }
 
-async fn run_cancellable<F, T>(
-    fut: F,
-    gen_check: &dyn Fn() -> bool,
-) -> Result<T, StreamCacheError>
+async fn run_cancellable<F, T>(fut: F, gen_check: &dyn Fn() -> bool) -> Result<T, StreamCacheError>
 where
     F: std::future::Future<Output = T>,
 {
@@ -267,7 +267,8 @@ impl StreamCache {
                 }
                 changed = true;
             }
-            if valid_blocks.len() != entry.cached_blocks.len() || actual_bytes != entry.bytes_on_disk
+            if valid_blocks.len() != entry.cached_blocks.len()
+                || actual_bytes != entry.bytes_on_disk
             {
                 entry.cached_blocks = valid_blocks;
                 entry.bytes_on_disk = actual_bytes;
@@ -668,9 +669,9 @@ impl StreamCache {
 
         let is_partial = status == reqwest::StatusCode::PARTIAL_CONTENT;
         let parsed_range = if is_partial {
-            let cr = content_range_hdr
-                .as_deref()
-                .ok_or_else(|| StreamCacheError::InvalidResponse("206 missing Content-Range".into()))?;
+            let cr = content_range_hdr.as_deref().ok_or_else(|| {
+                StreamCacheError::InvalidResponse("206 missing Content-Range".into())
+            })?;
             let (start, end, total) = parse_206_content_range(cr).ok_or_else(|| {
                 StreamCacheError::InvalidResponse(format!("invalid Content-Range: {cr}"))
             })?;
@@ -776,11 +777,7 @@ impl StreamCache {
                 .map(|e| e.dir_name.clone())
                 .unwrap_or_else(|| safe_track_dir_name(track_id))
         };
-        let staging_dir_name = format!(
-            "{}__200tmp_{}",
-            dir_name,
-            now_epoch_ms()
-        );
+        let staging_dir_name = format!("{}__200tmp_{}", dir_name, now_epoch_ms());
         let staging_dir = self.blocks_dir.join(&staging_dir_name);
         let _ = fs::remove_dir_all(&staging_dir);
         fs::create_dir_all(&staging_dir).map_err(|e| StreamCacheError::Io(e.to_string()))?;
@@ -1074,7 +1071,8 @@ impl StreamCache {
                 }
                 changed = true;
             }
-            if valid_blocks.len() != entry.cached_blocks.len() || actual_bytes != entry.bytes_on_disk
+            if valid_blocks.len() != entry.cached_blocks.len()
+                || actual_bytes != entry.bytes_on_disk
             {
                 entry.cached_blocks = valid_blocks;
                 entry.bytes_on_disk = actual_bytes;
@@ -1097,10 +1095,7 @@ impl StreamCache {
                 if !p.is_dir() {
                     continue;
                 }
-                let dir_name = p
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default();
+                let dir_name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
                 if !referenced_dirs.contains(dir_name) && fs::remove_dir_all(&p).is_ok() {
                     report.orphaned_dirs_removed += 1;
                 }
@@ -1225,8 +1220,7 @@ impl StreamSession {
         }
 
         let gen_check = || {
-            !self.closed.load(Ordering::Acquire)
-                && self.active_gen.load(Ordering::Acquire) == gen
+            !self.closed.load(Ordering::Acquire) && self.active_gen.load(Ordering::Acquire) == gen
         };
 
         let block_idx = position / STREAM_BLOCK_SIZE;
@@ -1505,7 +1499,10 @@ pub fn safe_track_dir_name(track_id: &str) -> String {
     }
 }
 
-fn header_str(headers: &reqwest::header::HeaderMap, name: reqwest::header::HeaderName) -> Option<String> {
+fn header_str(
+    headers: &reqwest::header::HeaderMap,
+    name: reqwest::header::HeaderName,
+) -> Option<String> {
     headers
         .get(name)
         .and_then(|v| v.to_str().ok())
@@ -1590,7 +1587,10 @@ mod tests {
     fn jni_open_error_codes_and_last_error_preserve_diagnostics() {
         assert_eq!(StreamCacheError::Unauthorized.to_jni_open_code(), -401);
         assert_eq!(StreamCacheError::NotFound.to_jni_open_code(), -404);
-        assert_eq!(StreamCacheError::RangeNotSatisfiable.to_jni_open_code(), -416);
+        assert_eq!(
+            StreamCacheError::RangeNotSatisfiable.to_jni_open_code(),
+            -416
+        );
         assert_eq!(StreamCacheError::Http(501).to_jni_open_code(), -501);
         assert_eq!(StreamCacheError::Http(408).to_jni_open_code(), -408);
         assert_eq!(StreamCacheError::Http(503).to_jni_open_code(), -500);
@@ -1604,7 +1604,10 @@ mod tests {
         );
         assert_eq!(StreamCacheError::StaleGeneration.to_jni_open_code(), -3);
         assert_eq!(StreamCacheError::SessionClosed.to_jni_open_code(), -3);
-        assert_eq!(StreamCacheError::InvalidResponse("bad".into()).to_jni_open_code(), -1);
+        assert_eq!(
+            StreamCacheError::InvalidResponse("bad".into()).to_jni_open_code(),
+            -1
+        );
         assert!(StreamCacheError::StaleGeneration.is_cancelled_or_closed());
         assert!(!StreamCacheError::Network("drop".into()).is_cancelled_or_closed());
 
@@ -1648,14 +1651,10 @@ mod tests {
 
         let t0 = std::time::Instant::now();
         let url = format!("http://{addr}/api/v1/stream/slow?quality=mp3_192");
-        let res = open_stream_session_with_cancel(
-            cache.clone(),
-            "slow@mp3_192",
-            &url,
-            "tok",
-            1,
-            &|| alive.load(Ordering::Acquire),
-        );
+        let res =
+            open_stream_session_with_cancel(cache.clone(), "slow@mp3_192", &url, "tok", 1, &|| {
+                alive.load(Ordering::Acquire)
+            });
         let elapsed = t0.elapsed();
         assert_eq!(res, Err(StreamCacheError::StaleGeneration));
         assert!(

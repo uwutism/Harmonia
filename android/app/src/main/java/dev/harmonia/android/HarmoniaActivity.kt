@@ -194,6 +194,9 @@ class HarmoniaActivity : NativeActivity() {
         ViewCompat.requestApplyInsets(insetsTargetView())
         HarmoniaBridge.nativeOnFontScale(resources.configuration.fontScale)
         dispatchSystemAppearance(resources.configuration)
+        if (!HarmoniaBridge.isLiteBuild()) {
+            HarmoniaBridge.notifyTailscaleStatusChanged(applicationContext)
+        }
     }
 
     fun launchSafFolderPicker() {

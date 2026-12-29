@@ -15,7 +15,10 @@ pub fn artwork_root(cache_dir: &Path) -> PathBuf {
     cache_dir.join(PLAYLIST_ARTWORK_SUBDIR)
 }
 
-fn validate_mime_hint(hint: Option<&str>, actual: ArtworkFormat) -> Result<(), (StatusCode, String)> {
+fn validate_mime_hint(
+    hint: Option<&str>,
+    actual: ArtworkFormat,
+) -> Result<(), (StatusCode, String)> {
     let Some(raw) = hint else {
         return Ok(());
     };
@@ -77,8 +80,10 @@ pub async fn validate_and_store_artwork(
     let tmp = root.join(format!("{}.{}.tmp", pid_hyphen, Uuid::new_v4().simple()));
 
     tokio::task::spawn_blocking(move || -> Result<(), String> {
-        std::fs::create_dir_all(&root).map_err(|e| format!("failed to prepare artwork dir: {}", e))?;
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("failed to write staged artwork: {}", e))?;
+        std::fs::create_dir_all(&root)
+            .map_err(|e| format!("failed to prepare artwork dir: {}", e))?;
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| format!("failed to write staged artwork: {}", e))?;
         if target.exists() {
             let _ = std::fs::remove_file(&target);
         }
@@ -138,6 +143,11 @@ pub async fn read_artwork_by_key(
     let data = tokio::task::spawn_blocking(move || std::fs::read(&path))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|_| (StatusCode::NOT_FOUND, "playlist artwork file not found".into()))?;
+        .map_err(|_| {
+            (
+                StatusCode::NOT_FOUND,
+                "playlist artwork file not found".into(),
+            )
+        })?;
     Ok((content_type, data))
 }

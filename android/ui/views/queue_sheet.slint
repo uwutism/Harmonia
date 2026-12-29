@@ -29,7 +29,7 @@ export component QueueSheet inherits Rectangle {
         height: 100%;
         background: HarmoniaTheme.glass-scrim;
         opacity: root.open ? 1.0 : 0.0;
-        animate opacity { duration: HarmoniaTheme.dur-dialog; easing: ease-out; }
+        animate opacity { duration: HarmoniaTheme.dur-large-panel; easing: ease-out; }
 
         TouchArea {
             clicked => { root.close(); }
@@ -47,10 +47,10 @@ export component QueueSheet inherits Rectangle {
         opacity: root.open ? 1.0 : 0.0;
 
         animate y {
-            duration: HarmoniaTheme.reduced-motion ? 0ms : HarmoniaTheme.dur-dialog;
+            duration: HarmoniaTheme.reduced-motion ? 0ms : HarmoniaTheme.dur-large-panel;
             easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
         }
-        animate opacity { duration: HarmoniaTheme.dur-dialog; easing: ease-out; }
+        animate opacity { duration: HarmoniaTheme.dur-large-panel; easing: ease-out; }
 
         TouchArea {}
 
@@ -98,7 +98,7 @@ export component QueueSheet inherits Rectangle {
                     if root.current-track-title != "": Text {
                         text: HarmoniaStrings.player_now_playing + ": " + root.current-track-title;
                         font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
-                        color: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active;
+                        color: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary;
                         overflow: elide;
                     }
                 }
@@ -115,6 +115,8 @@ export component QueueSheet inherits Rectangle {
                     }
                 }
             }
+
+            Rectangle { height: 1px; background: HarmoniaTheme.divider; }
 
             if root.queue.length == 0: Rectangle {
                 vertical-stretch: 1;
@@ -155,10 +157,13 @@ export component QueueSheet inherits Rectangle {
                         border-radius: HarmoniaTheme.radius-md;
                         background: item.is_current
                             ? HarmoniaTheme.selection-background
-                            : (row-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-card-bg);
+                            : (row-touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.card-background);
+                        border-width: 1px;
+                        border-color: item.is_current ? HarmoniaTheme.accent-border : HarmoniaTheme.border-subtle;
                         clip: true;
 
-                        animate background { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+                        animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                        animate border-color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
 
                         MobileGlassRim {
                             width: 100%; height: 100%;
@@ -185,7 +190,7 @@ export component QueueSheet inherits Rectangle {
                                 font-size: 12px * clamp(HarmoniaTheme.font-scale, 0.9, 1.3);
                                 font-weight: item.is_current ? 700 : 500;
                                 color: item.is_current
-                                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                     : HarmoniaTheme.text-muted;
                                 vertical-alignment: center;
                                 horizontal-alignment: center;
@@ -201,10 +206,10 @@ export component QueueSheet inherits Rectangle {
                                     font-size: 14px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
                                     font-weight: item.is_current ? 600 : 500;
                                     color: item.is_current
-                                        ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                                        ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                                         : HarmoniaTheme.text-primary;
                                     overflow: elide;
-                                    animate color { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+                                    animate color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
                                 }
                                 Text {
                                     text: (item.artist != "" ? item.artist : HarmoniaStrings.unknown_artist)

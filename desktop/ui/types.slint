@@ -104,6 +104,25 @@ export struct ThemePaletteItem {
     is_active: bool,
 }
 
+export struct ThemeColorSlotItem {
+    id: string,
+    label: string,
+    hex: string,
+    swatch: color,
+    has_override: bool,
+}
+
+export struct ContrastIssueItem {
+    slot_id: string,
+    pair_label: string,
+    ratio_label: string,
+    severity: string,
+    suggested_hex: string,
+    suggested_color: color,
+    fg_color: color,
+    bg_color: color,
+}
+
 export struct PlaylistItem {
     id: string,
     name: string,

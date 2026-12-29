@@ -331,7 +331,10 @@ fn embedded_server_tailscale_remote_access_pairing_and_isolation() {
             .expect("pairing response id")
             .to_string();
 
-        let approved = desktop_client.approve_pairing_request(&req_id).await.unwrap();
+        let approved = desktop_client
+            .approve_pairing_request(&req_id)
+            .await
+            .unwrap();
         assert!(!approved.delivery_capability.is_empty());
 
         // 4. Operator-authenticated library + HTTP 206 Range streaming over Tailscale URL

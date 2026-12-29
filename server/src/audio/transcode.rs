@@ -186,7 +186,9 @@ pub fn encoder_output_has_libmp3lame(stdout: &str) -> bool {
     })
 }
 
-pub async fn resolve_capabilities(override_flag: Option<DownloadProbeOverride>) -> DownloadCapabilities {
+pub async fn resolve_capabilities(
+    override_flag: Option<DownloadProbeOverride>,
+) -> DownloadCapabilities {
     let available = match override_flag {
         Some(DownloadProbeOverride(v)) => v,
         None => probe_ffmpeg_mp3_available().await,
@@ -206,8 +208,19 @@ pub fn source_stamp(path: &Path) -> std::io::Result<(u64, u64)> {
     Ok((mtime, size))
 }
 
-pub fn build_etag(track_id: Uuid, quality: DownloadQuality, mtime_secs: u64, file_size: u64) -> String {
-    format!("\"{}-{}-{}-{}\"", track_id, quality.id(), mtime_secs, file_size)
+pub fn build_etag(
+    track_id: Uuid,
+    quality: DownloadQuality,
+    mtime_secs: u64,
+    file_size: u64,
+) -> String {
+    format!(
+        "\"{}-{}-{}-{}\"",
+        track_id,
+        quality.id(),
+        mtime_secs,
+        file_size
+    )
 }
 
 pub fn sanitize_download_filename(title: &str, ext: &str) -> String {
@@ -269,10 +282,7 @@ fn ascii_fallback_filename(filename: &str) -> String {
     };
     match ext_raw {
         Some(ext) => {
-            let clean_ext: String = ext
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
+            let clean_ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             if clean_ext.is_empty() {
                 final_stem.to_string()
             } else {
@@ -324,11 +334,19 @@ fn transcode_cache_key(
     mtime_secs: u64,
     source_size: u64,
 ) -> String {
-    format!("{}_{}_{}_{}", track_id, quality.id(), mtime_secs, source_size)
+    format!(
+        "{}_{}_{}_{}",
+        track_id,
+        quality.id(),
+        mtime_secs,
+        source_size
+    )
 }
 
 fn transcode_final_path(cache_dir: &Path, cache_key: &str) -> PathBuf {
-    cache_dir.join("downloads").join(format!("{}.mp3", cache_key))
+    cache_dir
+        .join("downloads")
+        .join(format!("{}.mp3", cache_key))
 }
 
 /// Checks whether a non-empty transcoded MP3 already exists on disk for `(track_id, quality, mtime, size)`.

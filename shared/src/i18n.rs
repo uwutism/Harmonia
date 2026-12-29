@@ -71,7 +71,13 @@ mod tests {
         assert_eq!(resolve_language_code(Some("ru_RU")), "ru");
         assert_eq!(resolve_language_code(Some("fr")), "ru");
         assert_eq!(resolve_language_code(None), "ru");
-        assert_eq!(resolve_translation_with_fallback("", "Fallback"), "Fallback");
-        assert_eq!(resolve_translation_with_fallback("Готово", "Ready"), "Готово");
+        assert_eq!(
+            resolve_translation_with_fallback("", "Fallback"),
+            "Fallback"
+        );
+        assert_eq!(
+            resolve_translation_with_fallback("Готово", "Ready"),
+            "Готово"
+        );
     }
 }

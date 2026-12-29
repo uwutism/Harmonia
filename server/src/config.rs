@@ -135,6 +135,14 @@ impl Config {
         Ok(())
     }
 
+    pub fn bind_host(&self) -> &str {
+        if self.host.trim().eq_ignore_ascii_case("auto") {
+            "0.0.0.0"
+        } else {
+            self.host.as_str()
+        }
+    }
+
     pub fn ensure_directories(&self) -> Result<(), String> {
         for dir in [
             &self.music_dir,
@@ -184,11 +192,19 @@ pub fn validate_music_folder_candidate(
         }
     })?;
     if !meta.is_dir() {
-        return Err(format!("Selected path is not a directory: {}", path.display()));
+        return Err(format!(
+            "Selected path is not a directory: {}",
+            path.display()
+        ));
     }
     // Verify readability via read_dir before accepting
-    std::fs::read_dir(path)
-        .map_err(|e| format!("Selected folder is not readable ({}): {}", path.display(), e))?;
+    std::fs::read_dir(path).map_err(|e| {
+        format!(
+            "Selected folder is not readable ({}): {}",
+            path.display(),
+            e
+        )
+    })?;
 
     let canonical = std::fs::canonicalize(path)
         .map(|p| normalize_display_path(&p))
@@ -203,13 +219,21 @@ pub fn validate_music_folder_candidate(
     }
 
     let canon_cmp = canonical.to_string_lossy().to_lowercase();
-    for env_key in ["WINDIR", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"] {
+    for env_key in [
+        "WINDIR",
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+    ] {
         if let Some(sys_val) = std::env::var_os(env_key).and_then(|v| v.into_string().ok()) {
             let sys_norm = std::fs::canonicalize(&sys_val)
                 .map(|p| normalize_display_path(&p))
                 .unwrap_or_else(|_| PathBuf::from(&sys_val));
             let sys_cmp = sys_norm.to_string_lossy().to_lowercase();
-            if !sys_cmp.is_empty() && (canon_cmp == sys_cmp || canon_cmp.starts_with(&format!("{sys_cmp}\\"))) {
+            if !sys_cmp.is_empty()
+                && (canon_cmp == sys_cmp || canon_cmp.starts_with(&format!("{sys_cmp}\\")))
+            {
                 return Err(format!(
                     "System directory cannot be used as a music library: {}",
                     canonical.display()

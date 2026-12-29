@@ -39,10 +39,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = database::connect_pool(&config.database_path).await?;
     database::run_migrations(&pool).await?;
 
-    let host = config.host.clone();
+    let host = config.bind_host().to_string();
     let port = config.port;
     let api_tokens = config.api_tokens.clone();
     let state = Arc::new(AppState::new(config, pool));
+    state.set_bound_network(port, Vec::new());
     state.load_persisted_music_dir().await;
     let (server_id, server_name) = state.server_identity().await;
     tracing::info!(

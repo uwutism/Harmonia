@@ -1,5 +1,7 @@
 use crate::playback;
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, RANGE};
+use reqwest::header::{
+    CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, RANGE,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -519,7 +521,8 @@ impl DownloadManager {
         } else {
             opts.quality_id.trim().to_string()
         };
-        let can_run_now = network_allows_download(opts.is_wifi_or_unmetered, opts.allow_mobile_data);
+        let can_run_now =
+            network_allows_download(opts.is_wifi_or_unmetered, opts.allow_mobile_data);
 
         // Deduplicate active / already-completed downloads & enforce higher-quality protection.
         let mut resume_existing_paused = false;
@@ -834,7 +837,10 @@ impl DownloadManager {
                 let mut guard = self.records.lock().unwrap();
                 let mut changed = false;
                 for rec in guard.values_mut() {
-                    if matches!(rec.state, DownloadState::Downloading | DownloadState::Queued) {
+                    if matches!(
+                        rec.state,
+                        DownloadState::Downloading | DownloadState::Queued
+                    ) {
                         if rec.state != DownloadState::Queued || !rec.paused_for_wifi {
                             rec.state = DownloadState::Queued;
                             rec.paused_for_wifi = true;
@@ -1066,7 +1072,10 @@ impl DownloadManager {
         self.transfer_stats.lock().unwrap().remove(track_id);
         let mut guard = self.records.lock().unwrap();
         if let Some(rec) = guard.get_mut(track_id) {
-            if matches!(rec.state, DownloadState::Queued | DownloadState::Downloading) {
+            if matches!(
+                rec.state,
+                DownloadState::Queued | DownloadState::Downloading
+            ) {
                 let part = part_path_in(&self.tmp_dir, track_id, &rec.quality_id);
                 let _ = fs::remove_file(part);
                 restore_or_mark_cancelled(&self.files_dir, rec);
@@ -1557,7 +1566,10 @@ fn handle_stop_signal(ctx: &WorkerCtx, sig: WorkerSignal, part_path_opt: Option<
             };
             let mut guard = ctx.records.lock().unwrap();
             if let Some(rec) = guard.get_mut(&ctx.track_id) {
-                if matches!(rec.state, DownloadState::Downloading | DownloadState::Queued) {
+                if matches!(
+                    rec.state,
+                    DownloadState::Downloading | DownloadState::Queued
+                ) {
                     rec.state = DownloadState::Queued;
                     rec.paused_for_wifi = true;
                     rec.downloaded_bytes = current_len;
@@ -1734,8 +1746,7 @@ async fn download_with_resume(
                 }
 
                 let total_from_range = parsed_range.and_then(|(_, _, total)| total);
-                let expected =
-                    total_from_range.or_else(|| content_len_hdr.map(|cl| *offset + cl));
+                let expected = total_from_range.or_else(|| content_len_hdr.map(|cl| *offset + cl));
                 let mut f = OpenOptions::new()
                     .create(true)
                     .write(true)
@@ -2082,16 +2093,12 @@ fn load_index(path: &Path) -> HashMap<String, DownloadRecord> {
         .unwrap_or_default()
 }
 
-fn save_index_atomic(
-    path: &Path,
-    records: &HashMap<String, DownloadRecord>,
-) -> Result<(), String> {
+fn save_index_atomic(path: &Path, records: &HashMap<String, DownloadRecord>) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     let index = DownloadIndex {
         records: records.clone(),
     };
-    let bytes =
-        serde_json::to_vec_pretty(&index).map_err(|e| format!("serialize index: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(&index).map_err(|e| format!("serialize index: {e}"))?;
     {
         let mut f = File::create(&tmp).map_err(|e| format!("create index.tmp: {e}"))?;
         f.write_all(&bytes)

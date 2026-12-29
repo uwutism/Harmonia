@@ -1,6 +1,6 @@
 import { HarmoniaTheme } from "../theme.slint";
 import { HarmoniaStrings } from "../strings.slint";
-import { ThemePaletteItem } from "../types.slint";
+import { ContrastIssueItem, ThemeColorSlotItem, ThemePaletteItem } from "../types.slint";
 import { GlassButton } from "glass_button.slint";
 import { GlassInput } from "glass_input.slint";
 import { IconTrash } from "icons.slint";
@@ -8,12 +8,19 @@ import { IconTrash } from "icons.slint";
 export component GlassThemeEditor inherits VerticalLayout {
     in property <string> appearance-mode: "dark";       // "dark" | "light" | "system"
     in property <string> reduced-motion-mode: "system"; // "system" | "on" | "off"
-    in property <string> theme-target: "accent";        // "accent" | "background"
+    in property <string> theme-target: "accent";        // legacy "accent" | "background"
+    in property <string> active-slot-id: "accent_primary";
+    in property <[ThemeColorSlotItem]> slots: [];
     in-out property <string> hex-input: "#78BFE8";
     in-out property <string> rgb-r-input: "120";
     in-out property <string> rgb-g-input: "191";
     in-out property <string> rgb-b-input: "232";
+    in-out property <string> hsl-h-input: "202";
+    in-out property <string> hsl-s-input: "71";
+    in-out property <string> hsl-l-input: "69";
     in-out property <string> palette-name-input: "";
+    in property <string> active-palette-id: "default";
+    in property <bool> active-palette-is-builtin: true;
     in property <float> picker-h: 202.0; // 0..360
     in property <float> picker-s: 0.48;  // 0..1
     in property <float> picker-v: 0.91;  // 0..1
@@ -21,19 +28,30 @@ export component GlassThemeEditor inherits VerticalLayout {
     in property <color> preview-swatch: #78BFE8;
     in property <bool> theme-dirty: false;
     in property <string> theme-error: "";
+    in property <string> contrast-summary: "";
+    in property <[ContrastIssueItem]> contrast-issues: [];
+    in property <bool> allow-low-contrast: false;
     in property <[ThemePaletteItem]> palettes: [];
 
     callback appearance-mode-selected(string);
     callback reduced-motion-selected(string);
     callback target-selected(string);
+    callback slot-selected(string);
     callback hsv-changed(float, float, float);
     callback hex-submitted(string);
     callback rgb-submitted(string, string, string);
+    callback hsl-submitted(string, string, string);
+    callback reset-active-slot();
+    callback preview-contrast-suggestion(string);
+    callback apply-contrast-suggestion(string);
+    callback keep-my-colors();
     callback save-theme();
     callback cancel-preview();
     callback reset-default();
     callback select-palette(string);
     callback save-custom-palette(string);
+    callback rename-custom-palette(string, string);
+    callback duplicate-palette(string);
     callback delete-custom-palette(string);
 
     spacing: HarmoniaTheme.space-md;
@@ -120,7 +138,7 @@ export component GlassThemeEditor inherits VerticalLayout {
 
     Rectangle { height: 1px; background: HarmoniaTheme.divider; }
 
-    // Visual Theme Preset Cards (Graphite Dark, Pure White, Soft Light, Light Glass)
+    // Visual Theme Preset Cards (5 primary presets: Graphite Dark, Soft White, Pearl, Pure White, Light Glass)
     VerticalLayout {
         spacing: HarmoniaTheme.space-sm;
 
@@ -132,16 +150,16 @@ export component GlassThemeEditor inherits VerticalLayout {
         }
 
         preset-grid := Rectangle {
-            property <int> primary-count: min(4, root.palettes.length);
-            property <int> cols: self.width >= 760px ? 4 : 2;
+            property <int> primary-count: min(5, root.palettes.length);
+            property <int> cols: self.width >= 900px ? 5 : (self.width >= 600px ? 3 : 2);
             property <length> gap: 10px;
-            property <length> card-w: max(140px, (self.width - (self.cols - 1) * self.gap) / self.cols);
+            property <length> card-w: max(136px, (self.width - (self.cols - 1) * self.gap) / self.cols);
             property <length> card-h: 108px;
             property <int> rows: max(1, ceil(self.primary-count / self.cols));
             height: self.primary-count > 0 ? (self.rows * self.card-h + max(0, self.rows - 1) * self.gap) : 0px;
 
             for pal[idx] in root.palettes: Rectangle {
-                visible: idx < 4;
+                visible: idx < 5;
                 x: mod(idx, preset-grid.cols) * (preset-grid.card-w + preset-grid.gap);
                 y: floor(idx / preset-grid.cols) * (preset-grid.card-h + preset-grid.gap);
                 width: preset-grid.card-w;
@@ -154,7 +172,7 @@ export component GlassThemeEditor inherits VerticalLayout {
                 border-color: (pal.is_active || preset-key.has-focus) ? HarmoniaTheme.accent-bright : HarmoniaTheme.border-standard;
                 accessible-role: button;
                 accessible-label: pal.name;
-                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                animate background { duration: HarmoniaTheme.dur-hover; easing: ease-out; }
                 animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
 
                 preset-key := FocusScope {
@@ -178,7 +196,6 @@ export component GlassThemeEditor inherits VerticalLayout {
                     padding: 8px;
                     spacing: 6px;
 
-                    // Mini Swatch Preview Card (bg, surface, text lines, accent pill)
                     Rectangle {
                         height: 48px;
                         border-radius: 7px;
@@ -240,7 +257,7 @@ export component GlassThemeEditor inherits VerticalLayout {
                         spacing: 1px;
                         Text {
                             text: pal.name;
-                            font-size: 12.5px;
+                            font-size: 12px;
                             font-weight: 600;
                             color: pal.is_active ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-primary;
                             overflow: elide;
@@ -259,59 +276,67 @@ export component GlassThemeEditor inherits VerticalLayout {
 
     Rectangle { height: 1px; background: HarmoniaTheme.divider; }
 
-    // Channel selector: Accent vs Background
+    // Target selector: Accent vs Background (unrestricted full palette)
     HorizontalLayout {
         spacing: HarmoniaTheme.space-sm;
-        alignment: start;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: HarmoniaTheme.space-sm;
+            alignment: start;
+
+            GlassButton {
+                text: HarmoniaStrings.theme_target_accent;
+                variant: "secondary";
+                compact: true;
+                active: root.theme-target == "accent";
+                clicked => { root.target-selected("accent"); }
+            }
+            GlassButton {
+                text: HarmoniaStrings.theme_target_bg;
+                variant: "secondary";
+                compact: true;
+                active: root.theme-target == "background";
+                clicked => { root.target-selected("background"); }
+            }
+        }
 
         GlassButton {
-            text: HarmoniaStrings.theme_target_accent;
-            variant: "secondary";
+            text: HarmoniaStrings.theme_reset_slot_btn;
+            variant: "ghost";
             compact: true;
-            active: root.theme-target == "accent";
-            clicked => { root.target-selected("accent"); }
-        }
-        GlassButton {
-            text: HarmoniaStrings.theme_target_bg;
-            variant: "secondary";
-            compact: true;
-            active: root.theme-target == "background";
-            clicked => { root.target-selected("background"); }
+            clicked => { root.reset-active-slot(); }
         }
     }
 
-    // Visual HSV Picker + Numeric RGB / HEX Inputs
+    // Visual HSV Picker + Numeric HEX / RGB / HSL Inputs
     HorizontalLayout {
         spacing: HarmoniaTheme.space-lg;
         alignment: stretch;
 
-        // Left: 2D Saturation/Value Square + Hue Bar
         VerticalLayout {
             width: 240px;
             spacing: HarmoniaTheme.space-sm;
 
             sv-pad := Rectangle {
                 width: 240px;
-                height: 136px;
+                height: 144px;
                 border-radius: HarmoniaTheme.radius-control;
                 border-width: 1px;
                 border-color: HarmoniaTheme.border-standard;
                 clip: true;
 
-                // Horizontal saturation: white -> pure hue
                 Rectangle {
                     width: 100%;
                     height: 100%;
                     background: @linear-gradient(90deg, #FFFFFF 0%, root.picker-hue-color 100%);
                 }
-                // Vertical value: transparent -> black
                 Rectangle {
                     width: 100%;
                     height: 100%;
                     background: @linear-gradient(180deg, transparent 0%, #000000 100%);
                 }
 
-                // Selector Thumb
                 Rectangle {
                     x: clamp(root.picker-s * sv-pad.width - 7px, 0px, max(0px, sv-pad.width - 14px));
                     y: clamp((1.0 - root.picker-v) * sv-pad.height - 7px, 0px, max(0px, sv-pad.height - 14px));
@@ -393,7 +418,7 @@ export component GlassThemeEditor inherits VerticalLayout {
             }
         }
 
-        // Right: Live Swatch + HEX & RGB Fields
+        // Right: Live Swatch + HEX, RGB & HSL Inputs
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: HarmoniaTheme.space-sm;
@@ -430,7 +455,6 @@ export component GlassThemeEditor inherits VerticalLayout {
 
             HorizontalLayout {
                 spacing: HarmoniaTheme.space-sm;
-
                 VerticalLayout {
                     horizontal-stretch: 1;
                     spacing: 2px;
@@ -438,7 +462,7 @@ export component GlassThemeEditor inherits VerticalLayout {
                     GlassInput {
                         text <=> root.rgb-r-input;
                         show-clear: false;
-                        control-height: 32px;
+                        control-height: 30px;
                         edited(v) => { root.rgb-submitted(v, root.rgb-g-input, root.rgb-b-input); }
                         accepted(v) => { root.rgb-submitted(v, root.rgb-g-input, root.rgb-b-input); }
                     }
@@ -450,7 +474,7 @@ export component GlassThemeEditor inherits VerticalLayout {
                     GlassInput {
                         text <=> root.rgb-g-input;
                         show-clear: false;
-                        control-height: 32px;
+                        control-height: 30px;
                         edited(v) => { root.rgb-submitted(root.rgb-r-input, v, root.rgb-b-input); }
                         accepted(v) => { root.rgb-submitted(root.rgb-r-input, v, root.rgb-b-input); }
                     }
@@ -462,9 +486,49 @@ export component GlassThemeEditor inherits VerticalLayout {
                     GlassInput {
                         text <=> root.rgb-b-input;
                         show-clear: false;
-                        control-height: 32px;
+                        control-height: 30px;
                         edited(v) => { root.rgb-submitted(root.rgb-r-input, root.rgb-g-input, v); }
                         accepted(v) => { root.rgb-submitted(root.rgb-r-input, root.rgb-g-input, v); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: HarmoniaTheme.space-sm;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "H°"; font-size: HarmoniaTheme.font-micro; font-weight: 600; color: HarmoniaTheme.text-muted; }
+                    GlassInput {
+                        text <=> root.hsl-h-input;
+                        show-clear: false;
+                        control-height: 30px;
+                        edited(v) => { root.hsl-submitted(v, root.hsl-s-input, root.hsl-l-input); }
+                        accepted(v) => { root.hsl-submitted(v, root.hsl-s-input, root.hsl-l-input); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "S%"; font-size: HarmoniaTheme.font-micro; font-weight: 600; color: HarmoniaTheme.text-muted; }
+                    GlassInput {
+                        text <=> root.hsl-s-input;
+                        show-clear: false;
+                        control-height: 30px;
+                        edited(v) => { root.hsl-submitted(root.hsl-h-input, v, root.hsl-l-input); }
+                        accepted(v) => { root.hsl-submitted(root.hsl-h-input, v, root.hsl-l-input); }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: "L%"; font-size: HarmoniaTheme.font-micro; font-weight: 600; color: HarmoniaTheme.text-muted; }
+                    GlassInput {
+                        text <=> root.hsl-l-input;
+                        show-clear: false;
+                        control-height: 30px;
+                        edited(v) => { root.hsl-submitted(root.hsl-h-input, root.hsl-s-input, v); }
+                        accepted(v) => { root.hsl-submitted(root.hsl-h-input, root.hsl-s-input, v); }
                     }
                 }
             }
@@ -484,6 +548,94 @@ export component GlassThemeEditor inherits VerticalLayout {
                     font-size: HarmoniaTheme.font-meta;
                     color: HarmoniaTheme.status-error;
                     wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // Live Non-Blocking WCAG Contrast Diagnostics
+    if root.contrast-summary != "" || root.contrast-issues.length > 0: Rectangle {
+        border-radius: HarmoniaTheme.radius-control;
+        background: root.contrast-issues.length > 0 && !root.allow-low-contrast
+            ? HarmoniaTheme.status-warning-bg
+            : HarmoniaTheme.glass-elevated;
+        border-width: 1px;
+        border-color: root.contrast-issues.length > 0 && !root.allow-low-contrast
+            ? HarmoniaTheme.status-warning
+            : HarmoniaTheme.border-subtle;
+        height: wcag-col.preferred-height + 16px;
+
+        wcag-col := VerticalLayout {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            spacing: 6px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: HarmoniaTheme.space-sm;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.contrast-summary != ""
+                        ? (HarmoniaStrings.theme_contrast_label + ": " + root.contrast-summary)
+                        : HarmoniaStrings.theme_contrast_ok;
+                    font-size: HarmoniaTheme.font-meta;
+                    color: root.contrast-issues.length > 0 && !root.allow-low-contrast
+                        ? HarmoniaTheme.status-warning
+                        : HarmoniaTheme.text-secondary;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if root.contrast-issues.length > 0 && !root.allow-low-contrast: GlassButton {
+                    text: HarmoniaStrings.theme_contrast_keep_btn;
+                    variant: "ghost";
+                    compact: true;
+                    clicked => { root.keep-my-colors(); }
+                }
+            }
+
+            for issue in root.contrast-issues: HorizontalLayout {
+                spacing: 8px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+
+                    Rectangle {
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 3px;
+                        background: issue.fg_color;
+                        border-width: 2px;
+                        border-color: issue.bg_color;
+                    }
+                    Text {
+                        text: issue.pair_label + " · " + issue.ratio_label;
+                        font-size: 11.5px;
+                        color: HarmoniaTheme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    GlassButton {
+                        text: HarmoniaStrings.theme_contrast_preview_btn;
+                        variant: "ghost";
+                        compact: true;
+                        clicked => { root.preview-contrast-suggestion(issue.slot_id); }
+                    }
+                    GlassButton {
+                        text: HarmoniaStrings.theme_contrast_apply_btn;
+                        variant: "secondary";
+                        compact: true;
+                        clicked => { root.apply-contrast-suggestion(issue.slot_id); }
+                    }
                 }
             }
         }
@@ -520,7 +672,7 @@ export component GlassThemeEditor inherits VerticalLayout {
         }
     }
 
-    // Saved Palettes + Save Current as Named Palette
+    // Saved Palettes + Save / Rename / Duplicate / Delete
     VerticalLayout {
         spacing: HarmoniaTheme.space-sm;
 
@@ -554,7 +706,7 @@ export component GlassThemeEditor inherits VerticalLayout {
                     inner-shadow-color: HarmoniaTheme.inner-shadow-card;
                     accessible-role: button;
                     accessible-label: pal.name;
-                    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                    animate background { duration: HarmoniaTheme.dur-hover; easing: ease-out; }
 
                     pal-touch := TouchArea {
                         mouse-cursor: pointer;
@@ -623,6 +775,18 @@ export component GlassThemeEditor inherits VerticalLayout {
                 variant: "secondary";
                 compact: true;
                 clicked => { root.save-custom-palette(root.palette-name-input); }
+            }
+            if !root.active-palette-is-builtin: GlassButton {
+                text: HarmoniaStrings.theme_rename_palette_btn;
+                variant: "ghost";
+                compact: true;
+                clicked => { root.rename-custom-palette(root.active-palette-id, root.palette-name-input); }
+            }
+            GlassButton {
+                text: HarmoniaStrings.theme_duplicate_palette_btn;
+                variant: "ghost";
+                compact: true;
+                clicked => { root.duplicate-palette(root.active-palette-id); }
             }
         }
     }

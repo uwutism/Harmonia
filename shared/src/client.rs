@@ -56,7 +56,8 @@ impl ApiClient {
                 .unwrap_or_else(|| {
                     let trimmed = body.trim();
                     if trimmed.is_empty() {
-                        "endpoint or resource not found (server may need update/restart)".to_string()
+                        "endpoint or resource not found (server may need update/restart)"
+                            .to_string()
                     } else {
                         trimmed.to_string()
                     }
@@ -175,6 +176,10 @@ impl ApiClient {
             });
         }
         Ok(res.json::<ServerHealth>().await?)
+    }
+
+    pub async fn network_endpoints(&self) -> Result<NetworkEndpointsResponse, SharedError> {
+        self.get_json("/network/endpoints").await
     }
 
     pub async fn library(&self) -> Result<LibraryInfo, SharedError> {
@@ -389,7 +394,10 @@ impl ApiClient {
                 .unwrap(),
         );
         let path = match expected_revision {
-            Some(rev) => format!("/playlists/{}/artwork?expected_revision={}", playlist_id, rev),
+            Some(rev) => format!(
+                "/playlists/{}/artwork?expected_revision={}",
+                playlist_id, rev
+            ),
             None => format!("/playlists/{}/artwork", playlist_id),
         };
         let res = self
@@ -786,5 +794,42 @@ mod tests {
             raw_req.lines().next().unwrap(),
             "DELETE /api/v1/devices/revoked HTTP/1.1"
         );
+    }
+
+    #[tokio::test]
+    async fn network_endpoints_uses_bearer_auth_and_deserializes() {
+        let body = r#"{
+            "server_id": "srv-1",
+            "server_name": "Studio",
+            "endpoints": [
+                {"url": "http://192.168.1.50:8083", "kind": "lan"},
+                {"url": "http://uwupc.tail738802.ts.net:8083", "kind": "tailscale_dns"},
+                {"url": "http://100.78.60.25:8083", "kind": "tailscale_ip"}
+            ],
+            "tailscale_connected": true,
+            "tailscale_ip": "100.78.60.25",
+            "magic_dns": "uwupc.tail738802.ts.net"
+        }"#;
+        let (base, req_rx) = mock_server(body).await;
+        let client = ApiClient::new(&base, "my-secret-token");
+        let resp = client.network_endpoints().await.unwrap();
+        assert_eq!(resp.server_id, "srv-1");
+        assert_eq!(resp.server_name, "Studio");
+        assert!(resp.tailscale_connected);
+        assert_eq!(resp.tailscale_ip.as_deref(), Some("100.78.60.25"));
+        assert_eq!(resp.magic_dns.as_deref(), Some("uwupc.tail738802.ts.net"));
+        assert_eq!(resp.endpoints.len(), 3);
+        assert_eq!(resp.endpoints[0].kind, EndpointKind::Lan);
+        assert_eq!(resp.endpoints[1].kind, EndpointKind::TailscaleDns);
+        assert_eq!(resp.endpoints[2].kind, EndpointKind::TailscaleIp);
+
+        let raw_req = req_rx.await.unwrap();
+        assert_eq!(
+            raw_req.lines().next().unwrap(),
+            "GET /api/v1/network/endpoints HTTP/1.1"
+        );
+        assert!(raw_req
+            .to_lowercase()
+            .contains("authorization: bearer my-secret-token"));
     }
 }

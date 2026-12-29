@@ -283,3 +283,63 @@ Legacy dark presets (`midnight_slate`, `obsidian_steel`) remain registered after
 Both Desktop and Android `HarmoniaTheme` globals expose these `in-out` properties driven by `DerivedThemeTokens` and `MotionSpec`:
 - **Mode & Semantic Surfaces**: `is-light`, `material-mode`, `bg-secondary`, `surface-secondary`, `icon-primary`, `icon-secondary`, `divider`, `player-background`, `player-controls`, `selection-background`, `status-success`, `status-success-bg` (with existing `text-disabled` and `status-*` upgraded to `in-out`).
 - **Motion**: `reduced-motion`, `dur-press`, `dur-state`, `dur-popover`, `dur-dialog`, `dur-screen`, `dur-player-expand`, `dur-artwork`, `motion-slide-sm`, `motion-slide-md`, `motion-sheet-offset`, `motion-enable-scale`.
+
+
+---
+
+## 10. Visual Refinement, 21-Slot Theme Editor, Non-Blocking WCAG & Custom Title Bar
+
+### 10.1 Refined Light Preset Family (`soft_white` Recommended Default)
+
+`default_light_theme()` and `default_light_preset_id()` now resolve to **`soft_white`**. Legacy `"soft_light"` saved references migrate transparently to `"soft_white"` via `migrate_preset_id`, `resolve_effective_theme`, and `ThemeEditorState::new`.
+
+| Preset ID | Name | Tone | Material | `bg-main` | `bg-secondary` / `nav-background` | `card-background` | `surface-elevated` | `text-primary` | `accent-primary` |
+|---|---|---|---|---|---|---|---|---|---|
+| `default` | Graphite Dark | Dark | Glass | `#07090C` | derived | derived | derived | `#F2F6F8` | `#78BFE8` |
+| `soft_white` | **Soft White** *(Recommended Light)* | Light | Soft | `#F5F6F8` | `#ECEFF3` | `#FFFFFF` | `#E4E8EE` | `#181F29` | `#253244` |
+| `pearl` | Pearl | Light | Soft | `#EFF2F6` | `#E5E9F0` | `#F9FAFC` | `#F9FAFC` | `#1A212C` | `#2E3D52` |
+| `pure_white` | Pure White | Light | Crisp | `#FFFFFF` | `#F3F5F8` | `#FFFFFF` | `#E8ECF2` | `#111418` | `#182230` |
+| `light_glass` | Light Glass | Light | Glass | `#EEF1F6` | frosted tint | frosted white | `#D8E0EC` | `#141A23` | `#1F2B3D` |
+
+`pure_white` uses crisp `#11182422` standard hairlines (`border_alpha_standard = 0x22`). `midnight_slate` and `obsidian_steel` remain registered as legacy dark presets.
+
+### 10.2 21-Slot Per-Token Customization (`ThemeColorSlot` & `ThemeColorOverrides`)
+
+`CustomThemeConfig` carries `#[serde(default)] pub overrides: ThemeColorOverrides` and `#[serde(default)] pub allow_low_contrast: bool`. All 21 customizable roles serialize as optional `Option<RgbColor>` fields (omitted when `None` for backwards-compatible JSON):
+
+`bg_main`, `bg_secondary`, `surface_primary`, `surface_secondary`, `surface_elevated`, `text_primary`, `text_secondary`, `text_muted`, `accent_primary`, `accent_secondary`, `button_bg`, `button_fg`, `icon_primary`, `icon_secondary`, `border`, `divider`, `player_background`, `player_controls`, `selection_hover`, `nav_background`, `card_background`.
+
+Polarity is auto-inferred from the effective `bg_main` relative luminance (`>= 0.45` = light). Explicit overrides are applied verbatim without silently overwriting unrelated user choices. `harmonia_shared::theme` also exposes `rgb_to_hsl`, `hsl_to_rgb`, and `parse_hsl_channels` alongside HEX/RGB/HSV helpers.
+
+### 10.3 Non-Blocking WCAG Contrast Analyzer
+
+`analyze_theme_contrast(&CustomThemeConfig) -> ContrastReport` evaluates:
+- **Normal text (4.5:1):** `text_primary` on `bg_main` & `card_background`, `text_secondary` on `bg_main` & `card_background`, `button_fg` on `button_bg`.
+- **UI & controls (3.0:1):** `accent_primary` on `bg_main` & `card_background`, `player_controls` on `player_background`, `icon_primary` on `bg_main`.
+
+Bright light backgrounds are **never** rejected for luminance. Users may always keep custom colors (`acknowledge_low_contrast()` -> `allow_low_contrast = true`) or apply one-click suggestions (`preview_contrast_suggestion(slot)` / `apply_contrast_suggestion(slot)`). Palette management adds `rename_custom_palette(id, new_name)` and `duplicate_palette(id, new_name)`.
+
+### 10.4 Expanded Motion Timing Spec (`harmonia_shared::motion::MotionSpec`)
+
+| Constant | Normal | Reduced (`0–110ms`, fade-only) | `HarmoniaTheme` Property |
+|---|---|---|---|
+| `PRESS_MS` | `110ms` | `0ms` | `dur-press` |
+| `HOVER_MS` | `125ms` | `60ms` | `dur-hover` |
+| `TOGGLE_MS` | `150ms` | `70ms` | `dur-toggle` |
+| `STATE_MS` | `160ms` | `80ms` | `dur-state` |
+| `POPOVER_MS` | `190ms` | `90ms` | `dur-popover` |
+| `DIALOG_MS` | `210ms` | `100ms` | `dur-dialog` |
+| `CARD_EXPAND_MS` | `220ms` | `100ms` | `dur-card-expand` |
+| `SCREEN_MS` | `240ms` | `100ms` | `dur-screen` |
+| `LARGE_PANEL_MS` | `260ms` | `110ms` | `dur-large-panel` |
+| `PLAYER_EXPAND_MS` | `280ms` | `110ms` | `dur-player-expand` |
+| `ARTWORK_MS` | `290ms` | `110ms` | `dur-artwork` |
+
+Spatial displacement (`slide_sm_px`, `slide_md_px`, `sheet_offset_px`) collapses to `0.0` and `enable_scale` becomes `false` under reduced motion.
+
+### 10.5 Wave 2 Slint `HarmoniaTheme` Properties & Custom Title Bar
+
+Wave 2 adds these `in-out` properties to `HarmoniaTheme`:
+- **Color & Surface:** `button-bg`, `button-fg`, `accent-secondary`, `nav-background`, `card-background`
+- **Motion:** `dur-hover`, `dur-toggle`, `dur-card-expand`, `dur-large-panel`
+- **Custom Title Bar (Desktop):** `titlebar-bg`, `titlebar-fg`

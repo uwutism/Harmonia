@@ -165,7 +165,11 @@ pub fn score_name_match(candidate: &str, sort_name: Option<&str>, query: &str) -
 }
 
 fn score_single_label(candidate: &str, query: &str) -> i32 {
-    let q_raw = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let q_raw = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     let c_raw = candidate
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -231,7 +235,11 @@ fn score_single_label(candidate: &str, query: &str) -> i32 {
     }
 
     // Tier 4: Contiguous token-sequence or all-token word boundary match
-    let query_match_tokens = if q_core.is_empty() { &q_tokens } else { &q_core };
+    let query_match_tokens = if q_core.is_empty() {
+        &q_tokens
+    } else {
+        &q_core
+    };
     if c_tokens.len() >= query_match_tokens.len()
         && c_tokens
             .windows(query_match_tokens.len())
@@ -298,7 +306,15 @@ fn fuzzy_ordered_match(candidate: &str, query: &str) -> bool {
 /// `"Song (feat. Artist B & Artist C)"` or `"Song [ft. Guest]"`.
 pub fn extract_title_featured_segment(title: &str) -> Option<&str> {
     let lower = title.to_ascii_lowercase();
-    for marker in ["(feat.", "(ft.", "[feat.", "[ft.", "feat.", "ft.", "featuring "] {
+    for marker in [
+        "(feat.",
+        "(ft.",
+        "[feat.",
+        "[ft.",
+        "feat.",
+        "ft.",
+        "featuring ",
+    ] {
         if let Some(pos) = lower.find(marker) {
             return title.get(pos..);
         }
@@ -394,7 +410,8 @@ pub fn search_catalog_views<'a>(
         }
         if tr.artist_ids.is_empty() {
             if let Some(aid) = alb_opt.and_then(|al| al.album_artist_id) {
-                max_artist_match = max_artist_match.max(artist_scores.get(&aid).copied().unwrap_or(0));
+                max_artist_match =
+                    max_artist_match.max(artist_scores.get(&aid).copied().unwrap_or(0));
             }
         }
         if max_artist_match == 0 {

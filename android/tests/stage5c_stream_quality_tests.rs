@@ -74,7 +74,10 @@ fn spawn_variant_server(
                         let end = if e.trim().is_empty() {
                             total.saturating_sub(1)
                         } else {
-                            e.trim().parse::<usize>().unwrap_or(total - 1).min(total - 1)
+                            e.trim()
+                                .parse::<usize>()
+                                .unwrap_or(total - 1)
+                                .min(total - 1)
                         };
                         (start, end)
                     } else {
@@ -149,7 +152,10 @@ fn network_profile_selection_and_local_download_precedence() {
         None,
         "original",
     );
-    assert_eq!(u_orig, "http://127.0.0.1:8080/api/v1/stream/stage5c-track-1");
+    assert_eq!(
+        u_orig,
+        "http://127.0.0.1:8080/api/v1/stream/stage5c-track-1"
+    );
 
     let (u_192, _, _) = resolve_platform_play_target_with_quality(
         "http://127.0.0.1:8080",
@@ -189,8 +195,11 @@ fn stream_cache_separates_quality_variants_and_preserves_entries_on_switch() {
     let orig_data = vec![b'O'; 300 * 1024];
     let mp3_192_data = vec![b'M'; 180 * 1024];
     let mp3_320_data = vec![b'H'; 240 * 1024];
-    let (base_url, req_count, _rt) =
-        spawn_variant_server(orig_data.clone(), mp3_192_data.clone(), mp3_320_data.clone());
+    let (base_url, req_count, _rt) = spawn_variant_server(
+        orig_data.clone(),
+        mp3_192_data.clone(),
+        mp3_320_data.clone(),
+    );
 
     let tid = "track-variant-test";
     let key_orig = stream_cache_key(tid, "original");

@@ -22,6 +22,10 @@ export component PairingSheet inherits Rectangle {
     in property <[DiscoveredServerItem]> discovered-servers: [];
     in property <bool> discovering-servers: false;
     in property <string> discovery-status: "";
+    in property <string> tailscale-status-text: "";
+    in property <bool> tailscale-active: false;
+    in property <bool> tailscale-installed: false;
+    in property <string> tailscale-action-label: "";
     in property <length> inset-top: 0px;
     in property <length> inset-bottom: 0px;
     in property <length> inset-left: 0px;
@@ -37,6 +41,8 @@ export component PairingSheet inherits Rectangle {
     callback poll-with-capability(string);
     callback retry-pairing();
     callback reset-pairing();
+    callback open-tailscale();
+    callback refresh-tailscale();
 
     private property <length> safe-bottom: max(root.inset-bottom, root.ime-bottom);
 
@@ -209,6 +215,66 @@ export component PairingSheet inherits Rectangle {
                                     enabled: !root.is-busy && root.capability-hex != "";
                                     clicked => { root.poll-with-capability(root.capability-hex); }
                                 }
+                            }
+                        }
+                    }
+
+                    // Compact Tailscale status banner
+                    if root.tailscale-status-text != "": Rectangle {
+                        height: ts-row.preferred-height;
+                        border-radius: HarmoniaTheme.radius-md;
+                        background: root.tailscale-active
+                            ? HarmoniaTheme.accent-subtle-bg
+                            : HarmoniaTheme.glass-elevated;
+                        border-width: 1px;
+                        border-color: root.tailscale-active
+                            ? HarmoniaTheme.accent-border
+                            : HarmoniaTheme.border-subtle;
+
+                        ts-row := VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle {
+                                    y: (parent.height - 8px) / 2;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: root.tailscale-active
+                                        ? HarmoniaTheme.status-success
+                                        : HarmoniaTheme.text-muted;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: root.tailscale-status-text;
+                                    font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: 500;
+                                    color: root.tailscale-active
+                                        ? HarmoniaTheme.status-success
+                                        : HarmoniaTheme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                                TouchIconButton {
+                                    size: 36px;
+                                    label: HarmoniaStrings.tailscale_refresh_btn;
+                                    clicked => { root.refresh-tailscale(); }
+                                    IconRefresh {
+                                        x: (parent.width - 15px) / 2;
+                                        y: (parent.height - 15px) / 2;
+                                        width: 15px;
+                                        height: 15px;
+                                        icon-color: HarmoniaTheme.text-secondary;
+                                    }
+                                }
+                            }
+
+                            if root.tailscale-action-label != "" && !root.tailscale-active: TouchButton {
+                                text: root.tailscale-action-label;
+                                variant: "secondary";
+                                clicked => { root.open-tailscale(); }
                             }
                         }
                     }

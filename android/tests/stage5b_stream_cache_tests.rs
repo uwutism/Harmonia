@@ -36,7 +36,10 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 
 fn deterministic_payload(len: usize, seed: u8) -> Vec<u8> {
     (0..len)
-        .map(|i| seed.wrapping_add((i % 251) as u8).wrapping_add((i / 256) as u8))
+        .map(|i| {
+            seed.wrapping_add((i % 251) as u8)
+                .wrapping_add((i / 256) as u8)
+        })
         .collect()
 }
 
@@ -313,7 +316,10 @@ fn request_coalescing_deduplicates_concurrent_block_reads() {
 #[test]
 fn http_200_fallback_and_error_handling() {
     let dir = unique_temp_dir("http_errors");
-    let data = Arc::new(deterministic_payload((STREAM_BLOCK_SIZE + 1024) as usize, 9));
+    let data = Arc::new(deterministic_payload(
+        (STREAM_BLOCK_SIZE + 1024) as usize,
+        9,
+    ));
     let mode = Arc::new(Mutex::new(MockMode::Force200 {
         data: data.clone(),
         etag: "\"f200\"".into(),
@@ -326,7 +332,10 @@ fn http_200_fallback_and_error_handling() {
     let mut buf = vec![0u8; 512];
     let n = stream_session_read_at(sid, 1, STREAM_BLOCK_SIZE, &mut buf).unwrap();
     assert_eq!(n, 512);
-    assert_eq!(&buf[..], &data[STREAM_BLOCK_SIZE as usize..STREAM_BLOCK_SIZE as usize + 512]);
+    assert_eq!(
+        &buf[..],
+        &data[STREAM_BLOCK_SIZE as usize..STREAM_BLOCK_SIZE as usize + 512]
+    );
     stream_session_close(sid);
 
     // 401/403 -> Unauthorized
@@ -439,8 +448,7 @@ fn bounded_lru_eviction_respects_active_pin_and_isolates_downloads_and_artwork()
     let cache = Arc::new(StreamCache::with_limit(&cache_dir, STREAM_BLOCK_SIZE * 2).unwrap());
 
     // Open & pin trk-pinned (1 block = 256 KiB).
-    let sid_pinned =
-        open_stream_session_with(cache.clone(), "trk-pinned", &url, "tok", 1).unwrap();
+    let sid_pinned = open_stream_session_with(cache.clone(), "trk-pinned", &url, "tok", 1).unwrap();
 
     // Cache trk-old (2 blocks = 512 KiB) and unpin.
     let sid_old = open_stream_session_with(cache.clone(), "trk-old", &url, "tok", 1).unwrap();
@@ -494,7 +502,11 @@ fn restart_persistence_and_corrupt_index_recovery() {
     drop(reopened);
 
     // Corrupt index.json and verify clean recovery.
-    fs::write(dir.join("stream_cache").join("index.json"), b"{not-valid-json").unwrap();
+    fs::write(
+        dir.join("stream_cache").join("index.json"),
+        b"{not-valid-json",
+    )
+    .unwrap();
     let recovered = StreamCache::open(&dir).unwrap();
     assert_eq!(recovered.stats().entry_count, 0);
 
@@ -576,7 +588,8 @@ fn offline_fallback_and_stage5a_priority() {
         duration_ms: 1000,
         file_format: "flac".into(),
     };
-    let (resolved, tok, _) = resolve_platform_play_target("http://127.0.0.1:8080", "tok", &track, None);
+    let (resolved, tok, _) =
+        resolve_platform_play_target("http://127.0.0.1:8080", "tok", &track, None);
     assert!(resolved.starts_with("file://"));
     assert!(tok.is_empty());
     remove_downloaded_track_path("trk-off");

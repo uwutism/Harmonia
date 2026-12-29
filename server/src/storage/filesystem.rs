@@ -209,18 +209,22 @@ pub fn walk_audio_files_with_diagnostics(root: &Path, ignored_roots: &[PathBuf])
     let canon_root = match std::fs::canonicalize(root) {
         Ok(c) => c,
         Err(e) => {
-            report
-                .directory_errors
-                .push(format!("cannot access music root {}: {}", root.display(), e));
+            report.directory_errors.push(format!(
+                "cannot access music root {}: {}",
+                root.display(),
+                e
+            ));
             return report;
         }
     };
     let root_rd = match std::fs::read_dir(root) {
         Ok(rd) => rd,
         Err(e) => {
-            report
-                .directory_errors
-                .push(format!("cannot read music root {}: {}", root.display(), e));
+            report.directory_errors.push(format!(
+                "cannot read music root {}: {}",
+                root.display(),
+                e
+            ));
             return report;
         }
     };

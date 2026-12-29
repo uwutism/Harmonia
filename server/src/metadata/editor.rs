@@ -113,7 +113,11 @@ pub fn write_audio_tags_atomic(
         .read()
         .map_err(|e| format!("Corrupt or unreadable audio tags: {e}"))?;
 
-    let orig_pic_count: usize = tagged.tags().iter().map(|t| t.picture_count() as usize).sum();
+    let orig_pic_count: usize = tagged
+        .tags()
+        .iter()
+        .map(|t| t.picture_count() as usize)
+        .sum();
     let tag_type = tagged.primary_tag_type();
 
     let title_clean = normalize_display_text(&req.title);
@@ -201,11 +205,20 @@ pub fn write_audio_tags_atomic(
     if ver_pic_count < orig_pic_count {
         return Err("Verification detected lost embedded artwork; source file unchanged".into());
     }
-    let vtag = verified
-        .primary_tag()
-        .ok_or_else(|| "Verification found no tag after write; source file unchanged".to_string())?;
-    if vtag.title().as_deref().map(normalize_display_text).as_deref() != Some(title_clean.as_str())
-        || vtag.album().as_deref().map(normalize_display_text).as_deref()
+    let vtag = verified.primary_tag().ok_or_else(|| {
+        "Verification found no tag after write; source file unchanged".to_string()
+    })?;
+    if vtag
+        .title()
+        .as_deref()
+        .map(normalize_display_text)
+        .as_deref()
+        != Some(title_clean.as_str())
+        || vtag
+            .album()
+            .as_deref()
+            .map(normalize_display_text)
+            .as_deref()
             != Some(album_clean.as_str())
     {
         return Err(
@@ -214,7 +227,9 @@ pub fn write_audio_tags_atomic(
     }
 
     // Save pre-edit backup strictly under data_dir/metadata_backups/<track_id>/
-    let backup_dir = backup_root.join("metadata_backups").join(track_id.to_string());
+    let backup_dir = backup_root
+        .join("metadata_backups")
+        .join(track_id.to_string());
     std::fs::create_dir_all(&backup_dir)
         .map_err(|e| format!("Failed to create metadata backup folder: {e}"))?;
     let orig_name = source_path

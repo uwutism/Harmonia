@@ -581,7 +581,11 @@ pub fn downloaded_track_path(track_id: &str) -> Option<std::path::PathBuf> {
     let path = DOWNLOADED_TRACK_PATHS
         .get()
         .and_then(|lock| lock.lock().unwrap().get(track_id).cloned())?;
-    if path.is_file() && std::fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false) {
+    if path.is_file()
+        && std::fs::metadata(&path)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+    {
         Some(path)
     } else {
         None

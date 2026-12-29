@@ -38,6 +38,7 @@ pub enum AuthIdentity {
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/network/endpoints", get(network_endpoints))
         .route("/api/v1/library", get(library))
         .route("/api/v1/library/revision", get(revision))
         .route("/api/v1/library/status", get(status))
@@ -69,7 +70,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/tracks/{id}/metadata", put(update_track_metadata))
         .route("/api/v1/search", get(search))
         .route("/api/v1/search/catalog", get(search_catalog))
-        .route("/api/v1/playlists", get(list_playlists).post(create_playlist))
+        .route(
+            "/api/v1/playlists",
+            get(list_playlists).post(create_playlist),
+        )
         .route(
             "/api/v1/playlists/{id}",
             get(get_playlist_detail)
@@ -219,6 +223,29 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
+async fn network_endpoints(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<crate::netdiag::NetworkEndpointsResponse>, ApiError> {
+    let (server_id, server_name) = state.server_identity().await;
+    let host = state.config.bind_host().to_string();
+    let port = state.effective_port();
+    let extra_remote = state.remote_urls();
+    let (endpoints, snapshot) = tokio::task::spawn_blocking(move || {
+        crate::netdiag::network_endpoints_for_server(&host, port, &extra_remote)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(crate::netdiag::NetworkEndpointsResponse {
+        server_id,
+        server_name,
+        endpoints,
+        tailscale_connected: snapshot.connected,
+        tailscale_ip: snapshot.ipv4,
+        magic_dns: snapshot.magic_dns,
+    }))
+}
+
 async fn library(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
     let (rev, last_scan, last_update) = database::get_library_status(&state.db)
         .await
@@ -282,10 +309,12 @@ async fn scan_start(
     State(state): State<Arc<AppState>>,
 ) -> Result<(StatusCode, Json<crate::state::ScanProgressState>), ApiError> {
     let cancel_flag = {
-        let mut st = state
-            .scan_status
-            .write()
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "scan state lock poisoned".into()))?;
+        let mut st = state.scan_status.write().map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "scan state lock poisoned".into(),
+            )
+        })?;
         if st.active || state.scan_lock.try_lock().is_err() {
             let mut snap = st.clone();
             snap.already_running = true;
@@ -413,13 +442,11 @@ async fn build_folder_response(state: &AppState) -> LibraryFolderResponse {
     let selected_dir = crate::config::normalize_display_path(&selected_path)
         .to_string_lossy()
         .to_string();
-    let indexed_dir = database::get_server_metadata(
-        &state.db,
-        database::SERVER_META_INDEXED_MUSIC_DIR,
-    )
-    .await
-    .ok()
-    .flatten();
+    let indexed_dir =
+        database::get_server_metadata(&state.db, database::SERVER_META_INDEXED_MUSIC_DIR)
+            .await
+            .ok()
+            .flatten();
 
     let dir_exists = std::fs::metadata(&selected_path)
         .map(|m| m.is_dir())
@@ -1030,15 +1057,15 @@ async fn search_catalog(
         tracks.iter().map(|t| (t.id.into_uuid(), t)).collect();
 
     let best = ranked.best.and_then(|b| match b {
-        search_core::BestMatchRef::Artist(id) => {
-            artist_map.get(&id).map(|a| BestCatalogResult::Artist((*a).clone()))
-        }
-        search_core::BestMatchRef::Album(id) => {
-            album_map.get(&id).map(|a| BestCatalogResult::Album((*a).clone()))
-        }
-        search_core::BestMatchRef::Track(id) => {
-            track_map.get(&id).map(|t| BestCatalogResult::Track((*t).clone()))
-        }
+        search_core::BestMatchRef::Artist(id) => artist_map
+            .get(&id)
+            .map(|a| BestCatalogResult::Artist((*a).clone())),
+        search_core::BestMatchRef::Album(id) => album_map
+            .get(&id)
+            .map(|a| BestCatalogResult::Album((*a).clone())),
+        search_core::BestMatchRef::Track(id) => track_map
+            .get(&id)
+            .map(|t| BestCatalogResult::Track((*t).clone())),
     });
 
     Ok(Json(CatalogSearchResponse {
@@ -1098,16 +1125,12 @@ struct RevisionQuery {
 
 fn playlist_mutation_err_response(err: database::PlaylistMutationError) -> Response {
     match err {
-        database::PlaylistMutationError::NotFound(msg) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": msg })),
-        )
-            .into_response(),
-        database::PlaylistMutationError::Validation(msg) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": msg })),
-        )
-            .into_response(),
+        database::PlaylistMutationError::NotFound(msg) => {
+            (StatusCode::NOT_FOUND, Json(json!({ "error": msg }))).into_response()
+        }
+        database::PlaylistMutationError::Validation(msg) => {
+            (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response()
+        }
         database::PlaylistMutationError::DuplicateTrack { current_revision } => (
             StatusCode::CONFLICT,
             Json(json!({
@@ -1330,23 +1353,26 @@ async fn upload_playlist_artwork(
     }
 
     let mut uploaded: Option<(Option<String>, Vec<u8>)> = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response())?
-    {
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response()
+    })? {
         let is_art_field = matches!(field.name(), Some("artwork" | "file"));
         if !is_art_field && uploaded.is_some() {
             continue;
         }
         let ct = field.content_type().map(str::to_string);
-        let bytes = field
-            .bytes()
-            .await
-            .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response())?;
-        if bytes.len()
-            > playlist_artwork::artwork_core::MAX_PLAYLIST_ARTWORK_UPLOAD_BYTES
-        {
+        let bytes = field.bytes().await.map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response()
+        })?;
+        if bytes.len() > playlist_artwork::artwork_core::MAX_PLAYLIST_ARTWORK_UPLOAD_BYTES {
             return Err((
                 StatusCode::PAYLOAD_TOO_LARGE,
                 Json(json!({ "error": "Image exceeds 10 MiB limit" })),
@@ -1383,7 +1409,8 @@ async fn upload_playlist_artwork(
         {
             Ok(pair) => pair,
             Err(err) => {
-                playlist_artwork::remove_artwork_by_key(&state.config.cache_dir, &new_rel_key).await;
+                playlist_artwork::remove_artwork_by_key(&state.config.cache_dir, &new_rel_key)
+                    .await;
                 return Err(playlist_mutation_err_response(err));
             }
         };
@@ -1446,7 +1473,13 @@ fn should_skip_redundant_mp3(
     let source_kbps = track
         .bitrate
         .filter(|&b| b > 0)
-        .map(|b| if b > 1000 { (b / 1000) as u32 } else { b as u32 })
+        .map(|b| {
+            if b > 1000 {
+                (b / 1000) as u32
+            } else {
+                b as u32
+            }
+        })
         .or_else(|| {
             if track.duration_ms > 0 {
                 let kbps = (source_size.saturating_mul(8)) / (track.duration_ms as u64);
@@ -1493,55 +1526,56 @@ async fn stream_track(
     let skip_redundant_mp3 =
         should_skip_redundant_mp3(&track, &source_path, source_size, requested_quality);
 
-    let (target_path, actual_quality, actual_format) =
-        if requested_quality.is_transcoded() && !skip_redundant_mp3 {
-            if let Some(cached_path) = transcode::cached_mp3_transcode(
-                &state.config.cache_dir,
-                track_id,
-                requested_quality,
-                mtime_secs,
-                source_size,
-            )
-            .await
-            {
-                (cached_path, requested_quality, "mp3".to_string())
-            } else {
-                let caps = transcode::resolve_capabilities(probe_override.map(|e| e.0)).await;
-                if !caps.ffmpeg_available {
-                    return json_error(
+    let (target_path, actual_quality, actual_format) = if requested_quality.is_transcoded()
+        && !skip_redundant_mp3
+    {
+        if let Some(cached_path) = transcode::cached_mp3_transcode(
+            &state.config.cache_dir,
+            track_id,
+            requested_quality,
+            mtime_secs,
+            source_size,
+        )
+        .await
+        {
+            (cached_path, requested_quality, "mp3".to_string())
+        } else {
+            let caps = transcode::resolve_capabilities(probe_override.map(|e| e.0)).await;
+            if !caps.ffmpeg_available {
+                return json_error(
                         StatusCode::NOT_IMPLEMENTED,
                         format!(
                             "streaming profile '{}' is unavailable on this server because FFmpeg with libmp3lame is not installed",
                             requested_quality.id()
                         ),
                     );
-                }
-                match transcode::ensure_mp3_transcode(
-                    &state.config.cache_dir,
-                    track_id,
-                    &source_path,
-                    requested_quality,
-                    mtime_secs,
-                    source_size,
-                )
-                .await
-                {
-                    Ok(path) => (path, requested_quality, "mp3".to_string()),
-                    Err(err) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, err),
-                }
             }
+            match transcode::ensure_mp3_transcode(
+                &state.config.cache_dir,
+                track_id,
+                &source_path,
+                requested_quality,
+                mtime_secs,
+                source_size,
+            )
+            .await
+            {
+                Ok(path) => (path, requested_quality, "mp3".to_string()),
+                Err(err) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, err),
+            }
+        }
+    } else {
+        let fmt = if track.file_format.trim().is_empty() {
+            source_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("audio")
+                .to_ascii_lowercase()
         } else {
-            let fmt = if track.file_format.trim().is_empty() {
-                source_path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("audio")
-                    .to_ascii_lowercase()
-            } else {
-                track.file_format.to_ascii_lowercase()
-            };
-            (source_path, DownloadQuality::Original, fmt)
+            track.file_format.to_ascii_lowercase()
         };
+        (source_path, DownloadQuality::Original, fmt)
+    };
 
     let options = StreamOptions {
         content_disposition: None,
@@ -1553,10 +1587,11 @@ async fn stream_track(
         )),
     };
     let range_header = req.headers().get("Range").and_then(|v| v.to_str().ok());
-    let mut res = match streaming::stream_file_with_options(&target_path, range_header, options).await {
-        Ok(res) => res,
-        Err((status, msg)) => return json_error(status, msg),
-    };
+    let mut res =
+        match streaming::stream_file_with_options(&target_path, range_header, options).await {
+            Ok(res) => res,
+            Err((status, msg)) => return json_error(status, msg),
+        };
     if let Ok(val) = HeaderValue::from_str(actual_quality.id()) {
         res.headers_mut().insert("X-Harmonia-Stream-Quality", val);
     }

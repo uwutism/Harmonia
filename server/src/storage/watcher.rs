@@ -275,10 +275,7 @@ pub fn start_with_shutdown(
 }
 
 fn shutdown_requested(shutdown_rx: &Option<tokio::sync::watch::Receiver<bool>>) -> bool {
-    shutdown_rx
-        .as_ref()
-        .map(|rx| *rx.borrow())
-        .unwrap_or(false)
+    shutdown_rx.as_ref().map(|rx| *rx.borrow()).unwrap_or(false)
 }
 
 async fn wait_for_shutdown(shutdown_rx: &mut Option<tokio::sync::watch::Receiver<bool>>) {

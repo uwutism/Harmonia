@@ -97,7 +97,7 @@ pub async fn start_embedded_with_remote(
     let port = listener.local_addr()?.port();
 
     let mut remote_listeners = Vec::new();
-    let mut remote_urls = Vec::new();
+    let mut bound_remote_urls = Vec::new();
     for r_host in remote_hosts {
         let trimmed = r_host.trim();
         if trimmed.is_empty()
@@ -114,7 +114,7 @@ pub async fn start_embedded_with_remote(
             Ok(r_listener) => {
                 let url = format!("http://{}:{}", trimmed, port);
                 tracing::info!("Embedded Harmonia remote listener bound on {}", r_addr);
-                remote_urls.push(url);
+                bound_remote_urls.push(url);
                 remote_listeners.push(r_listener);
             }
             Err(e) => {
@@ -126,6 +126,18 @@ pub async fn start_embedded_with_remote(
             }
         }
     }
+
+    let remote_urls = if bound_remote_urls.is_empty() {
+        Vec::new()
+    } else {
+        netdiag::advertised_http_urls_with_extra(&host, port, &bound_remote_urls)
+            .into_iter()
+            .filter(|u| {
+                !u.contains("127.0.0.1") && !u.contains("localhost") && !u.contains("[::1]")
+            })
+            .collect()
+    };
+    state.set_bound_network(port, remote_urls.clone());
 
     let (shutdown_tx, _shutdown_rx) = tokio::sync::watch::channel(false);
     let mut background_handles = Vec::new();
@@ -144,12 +156,7 @@ pub async fn start_embedded_with_remote(
     }
 
     if state.config.discovery_port > 0 {
-        let mut advertised_urls = netdiag::advertised_http_urls(&host, port);
-        for url in &remote_urls {
-            if !advertised_urls.contains(url) {
-                advertised_urls.push(url.clone());
-            }
-        }
+        let advertised_urls = netdiag::advertised_http_urls_with_extra(&host, port, &remote_urls);
         if let Some(handle) = discovery::start_discovery_responder_with_shutdown(
             state.clone(),
             advertised_urls,

@@ -123,6 +123,45 @@ pub fn dispatch_saf_scan_event(event: SafScanEvent) {
     SAF_SCAN_EVENT_HUB.lock().unwrap().dispatch(event);
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct AndroidTailscaleStatus {
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default)]
+    pub vpn_active: bool,
+    #[serde(default)]
+    pub tailscale_ip: Option<String>,
+    #[serde(default)]
+    pub active_network: String,
+}
+
+pub fn parse_tailscale_status_json(raw: &str) -> AndroidTailscaleStatus {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return AndroidTailscaleStatus::default();
+    }
+    serde_json::from_str::<AndroidTailscaleStatus>(trimmed)
+        .map(|mut status| {
+            status.tailscale_ip = status
+                .tailscale_ip
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            status.active_network = status.active_network.trim().to_string();
+            status
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(not(feature = "lite"))]
+static TAILSCALE_STATUS_HUB: std::sync::LazyLock<
+    std::sync::Mutex<EventHub<AndroidTailscaleStatus>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(EventHub::new()));
+
+#[cfg(not(feature = "lite"))]
+pub fn dispatch_tailscale_status(status: AndroidTailscaleStatus) {
+    TAILSCALE_STATUS_HUB.lock().unwrap().dispatch(status);
+}
+
 #[cfg(not(feature = "lite"))]
 static NETWORK_EVENT_HUB: std::sync::LazyLock<std::sync::Mutex<EventHub<String>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(EventHub::new()));
@@ -138,9 +177,8 @@ pub fn dispatch_network_changed(kind: String) {
 }
 
 #[cfg(not(feature = "lite"))]
-static STREAM_INFO_HUB: std::sync::LazyLock<
-    std::sync::Mutex<EventHub<(String, String, String)>>,
-> = std::sync::LazyLock::new(|| std::sync::Mutex::new(EventHub::new()));
+static STREAM_INFO_HUB: std::sync::LazyLock<std::sync::Mutex<EventHub<(String, String, String)>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(EventHub::new()));
 
 #[cfg(not(feature = "lite"))]
 pub fn set_stream_info_callback(cb: Box<dyn FnMut((String, String, String)) + Send>) {
@@ -197,10 +235,11 @@ mod imp {
     static LAST_FONT_SCALE: Mutex<f32> = Mutex::new(1.0);
     static FONT_SCALE_CALLBACK: OnceLock<Mutex<Option<Box<dyn FnMut(f32) + Send>>>> =
         OnceLock::new();
-    static LAST_SYSTEM_APPEARANCE: Mutex<super::SystemAppearance> = Mutex::new(super::SystemAppearance {
-        is_dark: true,
-        reduced_motion: false,
-    });
+    static LAST_SYSTEM_APPEARANCE: Mutex<super::SystemAppearance> =
+        Mutex::new(super::SystemAppearance {
+            is_dark: true,
+            reduced_motion: false,
+        });
     static SYSTEM_APPEARANCE_CALLBACK: OnceLock<
         Mutex<Option<Box<dyn FnMut(super::SystemAppearance) + Send>>>,
     > = OnceLock::new();
@@ -438,6 +477,54 @@ mod imp {
         call_bridge_void(jni_str!("restoreSafFolder"));
     }
 
+    pub fn query_tailscale_status() -> super::AndroidTailscaleStatus {
+        let res = with_android_context(|env, ctx| {
+            let cls = load_app_class(env, ctx, jni_str!("dev.harmonia.android.HarmoniaBridge"))?;
+            let val = env.call_static_method(
+                &cls,
+                jni_str!("getTailscaleStatusJson"),
+                jni_sig!((android.content.Context) -> java.lang.String),
+                &[JValue::Object(ctx)],
+            )?;
+            let obj = val.l()?;
+            if obj.is_null() {
+                return Ok(String::new());
+            }
+            let j_str = env.cast_local::<JString>(obj)?;
+            let text = j_str.mutf8_chars(env)?.to_str().to_string();
+            Ok(text)
+        });
+        match res {
+            Ok(raw) => super::parse_tailscale_status_json(&raw),
+            Err(_) => super::AndroidTailscaleStatus::default(),
+        }
+    }
+
+    pub fn open_or_connect_tailscale() -> bool {
+        with_android_context(|env, ctx| {
+            let cls = load_app_class(env, ctx, jni_str!("dev.harmonia.android.HarmoniaBridge"))?;
+            let val = env.call_static_method(
+                &cls,
+                jni_str!("openOrConnectTailscale"),
+                jni_sig!((android.content.Context) -> boolean),
+                &[JValue::Object(ctx)],
+            )?;
+            val.z()
+        })
+        .unwrap_or(false)
+    }
+
+    #[cfg(not(feature = "lite"))]
+    pub fn set_tailscale_status_callback(cb: Box<dyn FnMut(super::AndroidTailscaleStatus) + Send>) {
+        super::TAILSCALE_STATUS_HUB.lock().unwrap().set_callback(cb);
+    }
+
+    #[cfg(feature = "lite")]
+    pub fn set_tailscale_status_callback(
+        _cb: Box<dyn FnMut(super::AndroidTailscaleStatus) + Send>,
+    ) {
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn audio_play(
         stream_url: &str,
@@ -529,12 +616,7 @@ mod imp {
         });
     }
 
-    pub fn audio_switch_quality(
-        stream_url: &str,
-        token: &str,
-        track_id: &str,
-        position_ms: i64,
-    ) {
+    pub fn audio_switch_quality(stream_url: &str, token: &str, track_id: &str, position_ms: i64) {
         let _ = with_android_context(|env, ctx| {
             let cls = load_app_class(env, ctx, jni_str!("dev.harmonia.android.HarmoniaBridge"))?;
             let j_url = env.new_string(stream_url)?;
@@ -979,11 +1061,7 @@ mod imp {
             } else {
                 token.mutf8_chars(env)?.to_str().to_string()
             };
-            let open_tok = if open_token > 0 {
-                open_token as u64
-            } else {
-                0
-            };
+            let open_tok = if open_token > 0 { open_token as u64 } else { 0 };
             match crate::stream_cache::open_stream_session_cancellable(
                 &tid,
                 &stream_url,
@@ -1053,14 +1131,15 @@ mod imp {
 
     #[cfg(not(feature = "lite"))]
     #[no_mangle]
-    pub extern "system" fn Java_dev_harmonia_android_HarmoniaBridge_nativeStreamLastError<'local>(
+    pub extern "system" fn Java_dev_harmonia_android_HarmoniaBridge_nativeStreamLastError<
+        'local,
+    >(
         mut env: EnvUnowned<'local>,
         _class: JClass<'local>,
     ) -> JString<'local> {
         let msg = crate::stream_cache::last_stream_error();
-        let outcome = env.with_env(|env| -> Result<JString<'local>, JniError> {
-            env.new_string(&msg)
-        });
+        let outcome =
+            env.with_env(|env| -> Result<JString<'local>, JniError> { env.new_string(&msg) });
         match outcome.into_outcome() {
             Outcome::Ok(s) => s,
             Outcome::Err(_) | Outcome::Panic(_) => JString::null(),
@@ -1081,9 +1160,8 @@ mod imp {
         } else {
             String::new()
         };
-        let outcome = env.with_env(|env| -> Result<JString<'local>, JniError> {
-            env.new_string(&payload)
-        });
+        let outcome =
+            env.with_env(|env| -> Result<JString<'local>, JniError> { env.new_string(&payload) });
         match outcome.into_outcome() {
             Outcome::Ok(s) => s,
             Outcome::Err(_) | Outcome::Panic(_) => JString::null(),
@@ -1144,9 +1222,8 @@ mod imp {
             ) {
                 Ok(0) => Ok(-1),
                 Ok(n) => {
-                    let signed = unsafe {
-                        std::slice::from_raw_parts(tmp.as_ptr() as *const i8, n)
-                    };
+                    let signed =
+                        unsafe { std::slice::from_raw_parts(tmp.as_ptr() as *const i8, n) };
                     buffer.set_region(env, offset, signed)?;
                     Ok(n as i32)
                 }
@@ -1226,6 +1303,38 @@ mod imp {
 
     #[cfg(not(feature = "lite"))]
     #[no_mangle]
+    pub extern "system" fn Java_dev_harmonia_android_HarmoniaBridge_nativeOnTailscaleStatusChanged<
+        'local,
+    >(
+        mut env: EnvUnowned<'local>,
+        _class: JClass<'local>,
+        status_json: JString<'local>,
+    ) {
+        let _ = env.with_env(|env| -> Result<(), JniError> {
+            let text = if status_json.is_null() {
+                String::new()
+            } else {
+                status_json.mutf8_chars(env)?.to_str().to_string()
+            };
+            let status = super::parse_tailscale_status_json(&text);
+            super::dispatch_tailscale_status(status);
+            Ok(())
+        });
+    }
+
+    #[cfg(feature = "lite")]
+    #[no_mangle]
+    pub extern "system" fn Java_dev_harmonia_android_HarmoniaBridge_nativeOnTailscaleStatusChanged<
+        'local,
+    >(
+        _env: EnvUnowned<'local>,
+        _class: JClass<'local>,
+        _status_json: JString<'local>,
+    ) {
+    }
+
+    #[cfg(not(feature = "lite"))]
+    #[no_mangle]
     pub extern "system" fn Java_dev_harmonia_android_HarmoniaBridge_nativeOnStreamInfo<'local>(
         mut env: EnvUnowned<'local>,
         _class: JClass<'local>,
@@ -1263,6 +1372,19 @@ mod imp {
     pub fn launch_saf_folder_picker() {}
     pub fn rescan_saf_folder() {}
     pub fn restore_saf_folder() {}
+
+    pub fn query_tailscale_status() -> super::AndroidTailscaleStatus {
+        super::AndroidTailscaleStatus::default()
+    }
+
+    pub fn open_or_connect_tailscale() -> bool {
+        false
+    }
+
+    pub fn set_tailscale_status_callback(
+        _cb: Box<dyn FnMut(super::AndroidTailscaleStatus) + Send>,
+    ) {
+    }
 
     #[allow(clippy::too_many_arguments)]
     pub fn audio_play(
@@ -1354,5 +1476,43 @@ mod tests {
 
         hub.dispatch(QrEvent::Error("Camera error".into()));
         assert_eq!(received.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn parses_tailscale_status_json_valid_and_fallback() {
+        let parsed = parse_tailscale_status_json(
+            r#"{"installed":true,"vpn_active":true,"tailscale_ip":"100.78.60.25","active_network":"wifi"}"#,
+        );
+        assert_eq!(
+            parsed,
+            AndroidTailscaleStatus {
+                installed: true,
+                vpn_active: true,
+                tailscale_ip: Some("100.78.60.25".to_string()),
+                active_network: "wifi".to_string(),
+            }
+        );
+
+        let inactive = parse_tailscale_status_json(
+            r#"{"installed":true,"vpn_active":false,"tailscale_ip":null,"active_network":"cellular"}"#,
+        );
+        assert_eq!(
+            inactive,
+            AndroidTailscaleStatus {
+                installed: true,
+                vpn_active: false,
+                tailscale_ip: None,
+                active_network: "cellular".to_string(),
+            }
+        );
+
+        assert_eq!(
+            parse_tailscale_status_json("not json"),
+            AndroidTailscaleStatus::default()
+        );
+        assert_eq!(
+            parse_tailscale_status_json(""),
+            AndroidTailscaleStatus::default()
+        );
     }
 }

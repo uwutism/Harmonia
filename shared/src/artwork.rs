@@ -127,7 +127,9 @@ fn inspect_png(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError>
 
     while offset < bytes.len() {
         if offset + 12 > bytes.len() {
-            return Err(ArtworkValidationError::CorruptImage("truncated PNG chunk header"));
+            return Err(ArtworkValidationError::CorruptImage(
+                "truncated PNG chunk header",
+            ));
         }
         let len = u32::from_be_bytes([
             bytes[offset],
@@ -138,28 +140,37 @@ fn inspect_png(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError>
         let kind = &bytes[offset + 4..offset + 8];
         let data_start = offset + 8;
         let Some(data_end) = data_start.checked_add(len) else {
-            return Err(ArtworkValidationError::CorruptImage("PNG chunk length overflow"));
+            return Err(ArtworkValidationError::CorruptImage(
+                "PNG chunk length overflow",
+            ));
         };
         let Some(next_offset) = data_end.checked_add(4) else {
-            return Err(ArtworkValidationError::CorruptImage("PNG chunk CRC overflow"));
+            return Err(ArtworkValidationError::CorruptImage(
+                "PNG chunk CRC overflow",
+            ));
         };
         if next_offset > bytes.len() {
-            return Err(ArtworkValidationError::CorruptImage("truncated PNG chunk body"));
+            return Err(ArtworkValidationError::CorruptImage(
+                "truncated PNG chunk body",
+            ));
         }
         let data = &bytes[data_start..data_end];
         if !saw_ihdr {
             if kind != b"IHDR" || len != 13 {
-                return Err(ArtworkValidationError::CorruptImage("missing valid PNG IHDR"));
+                return Err(ArtworkValidationError::CorruptImage(
+                    "missing valid PNG IHDR",
+                ));
             }
             width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
             height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
             validate_dims(width, height)?;
             let bit_depth = data[8];
             let color_type = data[9];
-            if !matches!(bit_depth, 1 | 2 | 4 | 8 | 16)
-                || !matches!(color_type, 0 | 2 | 3 | 4 | 6)
+            if !matches!(bit_depth, 1 | 2 | 4 | 8 | 16) || !matches!(color_type, 0 | 2 | 3 | 4 | 6)
             {
-                return Err(ArtworkValidationError::CorruptImage("unsupported PNG header flags"));
+                return Err(ArtworkValidationError::CorruptImage(
+                    "unsupported PNG header flags",
+                ));
             }
             saw_ihdr = true;
         } else if kind == b"IDAT" {
@@ -172,14 +183,18 @@ fn inspect_png(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError>
                     let cmf = data[0];
                     let flg = data[1];
                     if (cmf & 0x0F) != 8 || (((cmf as u16) << 8) | (flg as u16)) % 31 != 0 {
-                        return Err(ArtworkValidationError::CorruptImage("invalid zlib stream in PNG"));
+                        return Err(ArtworkValidationError::CorruptImage(
+                            "invalid zlib stream in PNG",
+                        ));
                     }
                 }
             }
             saw_idat = true;
         } else if kind == b"IEND" {
             if len != 0 {
-                return Err(ArtworkValidationError::CorruptImage("non-empty PNG IEND chunk"));
+                return Err(ArtworkValidationError::CorruptImage(
+                    "non-empty PNG IEND chunk",
+                ));
             }
             saw_iend = true;
             break;
@@ -188,7 +203,9 @@ fn inspect_png(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError>
     }
 
     if !saw_ihdr || !saw_idat || !saw_iend {
-        return Err(ArtworkValidationError::CorruptImage("incomplete PNG chunks"));
+        return Err(ArtworkValidationError::CorruptImage(
+            "incomplete PNG chunks",
+        ));
     }
 
     Ok(ArtworkImageInfo {
@@ -223,11 +240,15 @@ fn inspect_jpeg(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError
             break;
         }
         if pos + 2 > bytes.len() {
-            return Err(ArtworkValidationError::CorruptImage("truncated JPEG marker segment"));
+            return Err(ArtworkValidationError::CorruptImage(
+                "truncated JPEG marker segment",
+            ));
         }
         let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
         if seg_len < 2 || pos + seg_len > bytes.len() {
-            return Err(ArtworkValidationError::CorruptImage("invalid JPEG segment length"));
+            return Err(ArtworkValidationError::CorruptImage(
+                "invalid JPEG segment length",
+            ));
         }
 
         let is_sof = matches!(
@@ -247,7 +268,9 @@ fn inspect_jpeg(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError
         );
         if is_sof {
             if seg_len < 7 {
-                return Err(ArtworkValidationError::CorruptImage("truncated JPEG SOF frame"));
+                return Err(ArtworkValidationError::CorruptImage(
+                    "truncated JPEG SOF frame",
+                ));
             }
             let h = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]) as u32;
             let w = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
@@ -261,9 +284,13 @@ fn inspect_jpeg(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError
         pos += seg_len;
     }
 
-    let (width, height) = dims.ok_or(ArtworkValidationError::CorruptImage("missing JPEG frame dimensions"))?;
+    let (width, height) = dims.ok_or(ArtworkValidationError::CorruptImage(
+        "missing JPEG frame dimensions",
+    ))?;
     if !saw_sos || pos >= bytes.len() {
-        return Err(ArtworkValidationError::CorruptImage("missing JPEG scan data"));
+        return Err(ArtworkValidationError::CorruptImage(
+            "missing JPEG scan data",
+        ));
     }
     Ok(ArtworkImageInfo {
         format: ArtworkFormat::Jpeg,
@@ -274,11 +301,15 @@ fn inspect_jpeg(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError
 
 fn inspect_webp(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError> {
     if bytes.len() < 30 {
-        return Err(ArtworkValidationError::CorruptImage("truncated WebP header"));
+        return Err(ArtworkValidationError::CorruptImage(
+            "truncated WebP header",
+        ));
     }
     let riff_size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
     if riff_size < 12 || riff_size + 8 > bytes.len() {
-        return Err(ArtworkValidationError::CorruptImage("truncated WebP RIFF container"));
+        return Err(ArtworkValidationError::CorruptImage(
+            "truncated WebP RIFF container",
+        ));
     }
 
     let chunk_id = &bytes[12..16];
@@ -326,7 +357,10 @@ fn inspect_webp(bytes: &[u8]) -> Result<ArtworkImageInfo, ArtworkValidationError
 }
 
 /// Computes a centered square crop region inside an image of `width` x `height`.
-pub fn center_square_crop(width: u32, height: u32) -> Result<SquareCropRegion, ArtworkValidationError> {
+pub fn center_square_crop(
+    width: u32,
+    height: u32,
+) -> Result<SquareCropRegion, ArtworkValidationError> {
     validate_dims(width, height)?;
     let size = width.min(height);
     let x = (width - size) / 2;
@@ -350,7 +384,9 @@ pub fn normalized_square_crop(
     } else {
         1.0
     };
-    let size = ((min_dim as f32) * scale).round().clamp(1.0, min_dim as f32) as u32;
+    let size = ((min_dim as f32) * scale)
+        .round()
+        .clamp(1.0, min_dim as f32) as u32;
     let max_x = width.saturating_sub(size);
     let max_y = height.saturating_sub(size);
     let x = ((max_x as f32) * norm_x.clamp(0.0, 1.0))
@@ -381,7 +417,11 @@ pub fn crop_and_resize_rgba(
         .checked_mul(src_h as usize)
         .and_then(|n| n.checked_mul(4))
         .ok_or(ArtworkValidationError::InvalidBuffer)?;
-    if src_rgba.len() != expected_len || crop.size == 0 || crop.x + crop.size > src_w || crop.y + crop.size > src_h {
+    if src_rgba.len() != expected_len
+        || crop.size == 0
+        || crop.x + crop.size > src_w
+        || crop.y + crop.size > src_h
+    {
         return Err(ArtworkValidationError::InvalidBuffer);
     }
 
@@ -545,7 +585,14 @@ mod tests {
             }
         }
         let crop = normalized_square_crop(8, 4, 0.5, 0.0, 1.0).unwrap();
-        assert_eq!(crop, SquareCropRegion { x: 2, y: 0, size: 4 });
+        assert_eq!(
+            crop,
+            SquareCropRegion {
+                x: 2,
+                y: 0,
+                size: 4
+            }
+        );
         let png = crop_resize_encode_png(&rgba, 8, 4, crop, 16).unwrap();
         let info = inspect_image_bytes(&png).unwrap();
         assert_eq!(info.format, ArtworkFormat::Png);

@@ -3412,19 +3412,31 @@ async fn stream_large_chunked_range_zero_byte_missing_and_early_disconnect() {
 async fn revoked_device_deletion_single_bulk_guards_and_auth() {
     let operator_tok = "op-secret-token";
     let device_tok = "dev-secret-token";
-    let (state, root) = test_env_with(&format!(
-        "\n[auth]\ntokens = [\"{}\"]\n",
-        operator_tok
-    ))
-    .await;
+    let (state, root) =
+        test_env_with(&format!("\n[auth]\ntokens = [\"{}\"]\n", operator_tok)).await;
 
     // Seed 1 active device (with device token hash) and 3 revoked devices
     let active_hash = harmonia::crypto::hash_token(device_tok);
     for (id, name, hash, revoked_at) in [
         ("dev-active", "Active Phone", active_hash.as_str(), None),
-        ("dev-rev-1", "Old Phone", "hash-r1", Some("2026-12-01T00:00:00Z")),
-        ("dev-rev-2", "Old Tablet", "hash-r2", Some("2026-12-02T00:00:00Z")),
-        ("dev-rev-3", "Old Laptop", "hash-r3", Some("2026-12-03T00:00:00Z")),
+        (
+            "dev-rev-1",
+            "Old Phone",
+            "hash-r1",
+            Some("2026-12-01T00:00:00Z"),
+        ),
+        (
+            "dev-rev-2",
+            "Old Tablet",
+            "hash-r2",
+            Some("2026-12-02T00:00:00Z"),
+        ),
+        (
+            "dev-rev-3",
+            "Old Laptop",
+            "hash-r3",
+            Some("2026-12-03T00:00:00Z"),
+        ),
     ] {
         sqlx::query(
             "INSERT INTO devices (id, name, device_type, token_hash, created_at, revoked_at) \
@@ -3517,11 +3529,10 @@ async fn revoked_device_deletion_single_bulk_guards_and_auth() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    let remaining: Vec<(String,)> =
-        sqlx::query_as("SELECT id FROM devices ORDER BY id ASC")
-            .fetch_all(&state.db)
-            .await
-            .unwrap();
+    let remaining: Vec<(String,)> = sqlx::query_as("SELECT id FROM devices ORDER BY id ASC")
+        .fetch_all(&state.db)
+        .await
+        .unwrap();
     let ids: Vec<String> = remaining.into_iter().map(|(id,)| id).collect();
     assert_eq!(ids, vec!["dev-active", "dev-rev-2", "dev-rev-3"]);
 
@@ -3569,10 +3580,11 @@ async fn revoked_device_deletion_single_bulk_guards_and_auth() {
     assert_eq!(val["deleted_count"], 0);
 
     // Case 7: Active device still present & valid after all operations
-    let active_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM devices WHERE revoked_at IS NULL")
-        .fetch_one(&state.db)
-        .await
-        .unwrap();
+    let active_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM devices WHERE revoked_at IS NULL")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
     assert_eq!(active_count, 1);
 
     let _ = std::fs::remove_dir_all(&root);
@@ -3607,7 +3619,8 @@ async fn stream_track_emits_etag_on_200_and_206_and_updates_on_source_change() {
     let track_id = tracks[0]["id"].as_str().unwrap().to_string();
 
     // 200 OK emits ETag + Accept-Ranges + Content-Length
-    let (st, h200, body200) = req_range(&state, "GET", &format!("/api/v1/stream/{track_id}"), None).await;
+    let (st, h200, body200) =
+        req_range(&state, "GET", &format!("/api/v1/stream/{track_id}"), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body200.len(), wav_v1.len());
     assert_eq!(h200.get("accept-ranges").unwrap(), "bytes");
@@ -3659,6 +3672,111 @@ async fn stream_track_emits_etag_on_200_and_206_and_updates_on_source_change() {
         .to_str()
         .unwrap();
     assert_ne!(etag_changed, etag_200);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn network_endpoints_requires_auth_and_allows_operator_and_device_tokens() {
+    let operator_token = "op-token-network-endpoints";
+    let device_token = "dev-token-network-endpoints-123456";
+    let (state, root) =
+        test_env_with(&format!("\n[auth]\ntokens = [\"{}\"]\n", operator_token)).await;
+
+    let (server_id, server_name) = state.server_identity().await;
+    state.set_bound_network(
+        8085,
+        vec![
+            "http://uwupc.tail738802.ts.net:8085".to_string(),
+            "http://100.78.60.25:8085".to_string(),
+        ],
+    );
+
+    // Insert a valid unrevoked paired device token hash
+    let token_hash = harmonia::crypto::hash_token(device_token);
+    let now = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO devices (id, name, device_type, token_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind("Test Phone")
+    .bind("android")
+    .bind(&token_hash)
+    .bind(&now)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let auth_app = harmonia::api::router()
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            harmonia::api::auth_check,
+        ))
+        .with_state(state.clone());
+
+    // 1. Unauthenticated -> 401
+    let res_unauth = auth_app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/v1/network/endpoints")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // 2. Operator token -> 200 with valid NetworkEndpointsResponse payload
+    let res_op = auth_app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/v1/network/endpoints")
+                .header("authorization", format!("Bearer {}", operator_token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_op.status(), StatusCode::OK);
+    let body_op = to_bytes(res_op.into_body(), usize::MAX).await.unwrap();
+    let payload_op: harmonia::netdiag::NetworkEndpointsResponse =
+        serde_json::from_slice(&body_op).unwrap();
+    assert_eq!(payload_op.server_id, server_id);
+    assert_eq!(payload_op.server_name, server_name);
+    assert!(payload_op
+        .endpoints
+        .iter()
+        .any(|e| e.url == "http://uwupc.tail738802.ts.net:8085"
+            && e.kind == harmonia::netdiag::EndpointKind::TailscaleDns));
+    assert!(payload_op
+        .endpoints
+        .iter()
+        .any(|e| e.url == "http://100.78.60.25:8085"
+            && e.kind == harmonia::netdiag::EndpointKind::TailscaleIp));
+
+    // 3. Paired device token -> 200 with matching payload
+    let res_dev = auth_app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/v1/network/endpoints")
+                .header("authorization", format!("Bearer {}", device_token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_dev.status(), StatusCode::OK);
+    let body_dev = to_bytes(res_dev.into_body(), usize::MAX).await.unwrap();
+    let payload_dev: harmonia::netdiag::NetworkEndpointsResponse =
+        serde_json::from_slice(&body_dev).unwrap();
+    assert_eq!(payload_dev.server_id, server_id);
+    assert_eq!(payload_dev.server_name, server_name);
+    assert!(!payload_dev.endpoints.is_empty());
 
     let _ = std::fs::remove_dir_all(&root);
 }

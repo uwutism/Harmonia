@@ -1,12 +1,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { HarmoniaTheme } from "../theme.slint";
 import { HarmoniaStrings } from "../strings.slint";
-import { DiscoveredServerItem, DownloadQualityOption, DownloadedTrackItem, LanguageOption, StreamCacheLimitOption, ThemePaletteItem } from "../types.slint";
-import { TouchButton } from "../components/touch_button.slint";
+import { DiscoveredServerItem, DownloadQualityOption, DownloadedTrackItem, LanguageOption, StreamCacheLimitOption, ThemeColorSlotItem, ThemePaletteItem } from "../types.slint";
+import { TouchButton, TouchIconButton } from "../components/touch_button.slint";
 import { TouchInput } from "../components/touch_input.slint";
 import { TouchSelect } from "../components/touch_select.slint";
 import { TouchThemeEditor } from "../components/touch_theme_editor.slint";
 import { MobileGlassSurface, MobileGlassRim } from "../components/glass_surface.slint";
+import { IconRefresh } from "../components/icons.slint";
 
 export component SettingsView inherits Rectangle {
     in property <bool> is-lite: false;
@@ -22,15 +23,24 @@ export component SettingsView inherits Rectangle {
     in property <[DiscoveredServerItem]> discovered-servers: [];
     in property <bool> discovering-servers: false;
     in property <string> discovery-status: "";
+    in property <string> tailscale-status-text: "";
+    in property <bool> tailscale-active: false;
+    in property <bool> tailscale-installed: false;
+    in property <string> tailscale-action-label: "";
     in property <string> current-locale: "ru";
     in property <[LanguageOption]> available-languages: [];
     in property <string> appearance-mode: "dark";
     in property <string> reduced-motion-mode: "system";
     in property <string> theme-target: "accent";
+    in property <[ThemeColorSlotItem]> theme-color-slots: [];
+    in property <string> theme-active-slot-id: "accent_primary";
     in-out property <string> theme-hex-input: "#78BFE8";
     in-out property <string> theme-rgb-r: "120";
     in-out property <string> theme-rgb-g: "191";
     in-out property <string> theme-rgb-b: "232";
+    in-out property <string> theme-hsl-h: "202";
+    in-out property <string> theme-hsl-s: "71";
+    in-out property <string> theme-hsl-l: "69";
     in-out property <string> theme-palette-name: "";
     in property <float> theme-picker-h: 202.0;
     in property <float> theme-picker-s: 0.48;
@@ -39,6 +49,9 @@ export component SettingsView inherits Rectangle {
     in property <color> theme-preview-swatch: #78BFE8;
     in property <bool> theme-dirty: false;
     in property <string> theme-error: "";
+    in property <string> theme-contrast-summary: "";
+    in property <string> theme-contrast-warning: "";
+    in property <bool> theme-contrast-has-suggestion: false;
     in property <[ThemePaletteItem]> theme-palettes: [];
     in property <string> cache-summary: "";
     in property <string> download-quality: "original";
@@ -68,18 +81,28 @@ export component SettingsView inherits Rectangle {
     callback test-connection();
     callback discover-servers();
     callback select-discovered-server(string);
+    callback open-tailscale();
+    callback refresh-tailscale();
     callback locale-selected(string);
     callback appearance-mode-selected(string);
     callback reduced-motion-mode-selected(string);
     callback theme-target-selected(string);
+    callback theme-slot-selected(string);
     callback theme-hsv-changed(float, float, float);
     callback theme-hex-submitted(string);
     callback theme-rgb-submitted(string, string, string);
+    callback theme-hsl-submitted(string, string, string);
     callback theme-save();
     callback theme-cancel-preview();
+    callback theme-reset-slot();
     callback theme-reset-default();
+    callback theme-preview-suggestion();
+    callback theme-apply-suggestion();
+    callback theme-acknowledge-low-contrast();
     callback theme-select-palette(string);
     callback theme-save-palette(string);
+    callback theme-rename-palette(string);
+    callback theme-duplicate-palette(string);
     callback theme-delete-palette(string);
     callback clear-cache();
     callback download-quality-selected(string);
@@ -145,8 +168,67 @@ export component SettingsView inherits Rectangle {
                     }
                     TouchInput {
                         text <=> root.server-url;
-                        placeholder: "http://100.x.y.z:8083";
+                        placeholder: HarmoniaStrings.pairing_server_url_hint;
                         accepted => { root.test-connection(); }
+                    }
+
+                    if root.tailscale-status-text != "": Rectangle {
+                        height: ts-conn-col.preferred-height;
+                        border-radius: HarmoniaTheme.radius-md;
+                        background: root.tailscale-active
+                            ? HarmoniaTheme.accent-subtle-bg
+                            : HarmoniaTheme.glass-elevated;
+                        border-width: 1px;
+                        border-color: root.tailscale-active
+                            ? HarmoniaTheme.accent-border
+                            : HarmoniaTheme.border-subtle;
+
+                        ts-conn-col := VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle {
+                                    y: (parent.height - 8px) / 2;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: root.tailscale-active
+                                        ? HarmoniaTheme.status-success
+                                        : HarmoniaTheme.text-muted;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: root.tailscale-status-text;
+                                    font-size: 12.5px * clamp(HarmoniaTheme.font-scale, 0.9, 1.35);
+                                    font-weight: 500;
+                                    color: root.tailscale-active
+                                        ? HarmoniaTheme.status-success
+                                        : HarmoniaTheme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                                TouchIconButton {
+                                    size: 36px;
+                                    label: HarmoniaStrings.tailscale_refresh_btn;
+                                    clicked => { root.refresh-tailscale(); }
+                                    IconRefresh {
+                                        x: (parent.width - 15px) / 2;
+                                        y: (parent.height - 15px) / 2;
+                                        width: 15px;
+                                        height: 15px;
+                                        icon-color: HarmoniaTheme.text-secondary;
+                                    }
+                                }
+                            }
+
+                            if root.tailscale-action-label != "" && !root.tailscale-active: TouchButton {
+                                text: root.tailscale-action-label;
+                                variant: "secondary";
+                                clicked => { root.open-tailscale(); }
+                            }
+                        }
                     }
 
                     if root.server-identity != "": Text {
@@ -396,7 +478,7 @@ export component SettingsView inherits Rectangle {
                                 height: 22px;
                                 border-radius: 11px;
                                 background: root.download-over-mobile-data ? HarmoniaTheme.accent-primary : HarmoniaTheme.glass-chip-bg;
-                                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                                animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-in-out; }
 
                                 Rectangle {
                                     x: root.download-over-mobile-data ? parent.width - 19px : 3px;
@@ -405,7 +487,7 @@ export component SettingsView inherits Rectangle {
                                     height: 16px;
                                     border-radius: 8px;
                                     background: HarmoniaTheme.text-on-accent;
-                                    animate x { duration: HarmoniaTheme.dur-state; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    animate x { duration: HarmoniaTheme.dur-toggle; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                             }
                         }
@@ -513,7 +595,7 @@ export component SettingsView inherits Rectangle {
                                 height: 22px;
                                 border-radius: 11px;
                                 background: root.stream-auto-network ? HarmoniaTheme.accent-primary : HarmoniaTheme.glass-chip-bg;
-                                animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+                                animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-in-out; }
 
                                 Rectangle {
                                     x: root.stream-auto-network ? parent.width - 19px : 3px;
@@ -522,7 +604,7 @@ export component SettingsView inherits Rectangle {
                                     height: 16px;
                                     border-radius: 8px;
                                     background: HarmoniaTheme.text-on-accent;
-                                    animate x { duration: HarmoniaTheme.dur-state; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    animate x { duration: HarmoniaTheme.dur-toggle; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                             }
                         }
@@ -1092,10 +1174,15 @@ export component SettingsView inherits Rectangle {
 
                     TouchThemeEditor {
                         theme-target: root.theme-target;
+                        color-slots: root.theme-color-slots;
+                        active-slot-id: root.theme-active-slot-id;
                         hex-input <=> root.theme-hex-input;
                         rgb-r-input <=> root.theme-rgb-r;
                         rgb-g-input <=> root.theme-rgb-g;
                         rgb-b-input <=> root.theme-rgb-b;
+                        hsl-h-input <=> root.theme-hsl-h;
+                        hsl-s-input <=> root.theme-hsl-s;
+                        hsl-l-input <=> root.theme-hsl-l;
                         palette-name-input <=> root.theme-palette-name;
                         picker-h: root.theme-picker-h;
                         picker-s: root.theme-picker-s;
@@ -1104,17 +1191,28 @@ export component SettingsView inherits Rectangle {
                         preview-swatch: root.theme-preview-swatch;
                         theme-dirty: root.theme-dirty;
                         theme-error: root.theme-error;
+                        contrast-summary: root.theme-contrast-summary;
+                        contrast-warning: root.theme-contrast-warning;
+                        contrast-has-suggestion: root.theme-contrast-has-suggestion;
                         palettes: root.theme-palettes;
 
                         target-selected(t) => { root.theme-target-selected(t); }
+                        slot-selected(s) => { root.theme-slot-selected(s); }
                         hsv-changed(h, s, v) => { root.theme-hsv-changed(h, s, v); }
                         hex-submitted(hex) => { root.theme-hex-submitted(hex); }
                         rgb-submitted(r, g, b) => { root.theme-rgb-submitted(r, g, b); }
+                        hsl-submitted(h, s, l) => { root.theme-hsl-submitted(h, s, l); }
                         save-theme => { root.theme-save(); }
                         cancel-preview => { root.theme-cancel-preview(); }
+                        reset-slot => { root.theme-reset-slot(); }
                         reset-default => { root.theme-reset-default(); }
+                        preview-suggestion => { root.theme-preview-suggestion(); }
+                        apply-suggestion => { root.theme-apply-suggestion(); }
+                        acknowledge-low-contrast => { root.theme-acknowledge-low-contrast(); }
                         select-palette(id) => { root.theme-select-palette(id); }
                         save-custom-palette(n) => { root.theme-save-palette(n); }
+                        rename-custom-palette(n) => { root.theme-rename-palette(n); }
+                        duplicate-custom-palette(n) => { root.theme-duplicate-palette(n); }
                         delete-custom-palette(id) => { root.theme-delete-palette(id); }
                     }
 

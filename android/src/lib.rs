@@ -26,18 +26,19 @@ use harmonia_shared::artwork::{
 };
 use harmonia_shared::i18n::SUPPORTED_LANGUAGES;
 use harmonia_shared::motion::MotionSpec;
-use harmonia_shared::theme::{
-    derive_theme_tokens, hsv_to_rgb, mix_rgb, rgb_to_hsv, AppearanceMode, CustomThemeConfig,
-    RgbColor, ThemeColorTarget, ThemeEditorState,
-};
 #[cfg(not(feature = "lite"))]
 use harmonia_shared::resolve_server_endpoint_for_network;
+use harmonia_shared::theme::{
+    derive_theme_tokens, hsv_to_rgb, mix_rgb, parse_hsl_channels, rgb_to_hsl, rgb_to_hsv,
+    AppearanceMode, CustomThemeConfig, RgbColor, ThemeColorSlot, ThemeColorTarget,
+    ThemeEditorState,
+};
 use harmonia_shared::{
     discover_lan_servers, merge_endpoints, normalize_http_server_url, resolve_server_endpoint,
     resolve_track_credit_pairs, search_catalog, AddPlaylistTrackRequest, Album, ApiClient, Artist,
-    BestSearchResult, Device, DiscoveredServer, EndpointResolutionError, Playlist,
-    PlaylistDetail, PlaylistTrackEntry, RenamePlaylistRequest, ReorderPlaylistTracksRequest,
-    SearchResponse, ServerUrlError, SharedError, Track, Uuid, DISCOVERY_DEFAULT_PORT,
+    BestSearchResult, Device, DiscoveredServer, EndpointResolutionError, Playlist, PlaylistDetail,
+    PlaylistTrackEntry, RenamePlaylistRequest, ReorderPlaylistTracksRequest, SearchResponse,
+    ServerUrlError, SharedError, Track, Uuid, DISCOVERY_DEFAULT_PORT,
 };
 use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
@@ -51,24 +52,23 @@ use crate::downloads::{
     BatchProgressSummary, DownloadCapabilities, DownloadManager, DownloadRecord, DownloadState,
     EnqueueOptions,
 };
+use crate::i18n::{
+    default_prefs_path, format_artist_stats, format_artwork_error, format_bytes_human,
+    format_connection_status, format_contrast_summary, format_contrast_warning, format_devices,
+    format_library_summary, format_pairing_status, format_playlist_added,
+    format_playlist_conflict_refreshed, format_playlist_duplicate, format_playlist_tracks_count,
+    format_results, format_theme_slot_label, format_theme_validation_error, format_tracks,
+    invalid_scheme_message, load_preferences, save_preferences, strings_for,
+    unsupported_tls_message, AppPreferences, ConnectionState, LibraryCounts, Locale,
+    PairingUiStatus,
+};
 #[cfg(not(feature = "lite"))]
 use crate::i18n::{
     format_downloads_summary, format_eta_human, format_speed_human,
     format_storage_downloads_summary,
 };
-use crate::i18n::{
-    default_prefs_path, format_artist_stats, format_artwork_error, format_bytes_human,
-    format_connection_status, format_devices, format_library_summary, format_pairing_status,
-    format_playlist_added, format_playlist_conflict_refreshed, format_playlist_duplicate,
-    format_playlist_tracks_count, format_results, format_theme_validation_error, format_tracks,
-    invalid_scheme_message, load_preferences, save_preferences, strings_for,
-    unsupported_tls_message, AppPreferences, ConnectionState, LibraryCounts, Locale,
-    PairingUiStatus,
-};
 use crate::pairing::{PairingController, PairingError, PairingOutcome};
-use crate::playback::{
-    format_duration, PlayableTrack, PlaybackState, PlaybackStatus,
-};
+use crate::playback::{format_duration, PlayableTrack, PlaybackState, PlaybackStatus};
 use crate::storage::SecureStore;
 use crate::sync::{RevisionTracker, SyncMessage, WsSyncHandle};
 
@@ -248,6 +248,7 @@ pub struct RuntimeState {
     #[cfg(not(feature = "lite"))]
     pub selected_download_ids: HashSet<String>,
     pub storage_status_note: String,
+    pub tailscale_status: bridge::AndroidTailscaleStatus,
 }
 
 const SEEK_SETTLE_WINDOW: Duration = Duration::from_millis(1200);
@@ -404,7 +405,14 @@ fn apply_initial_ui_state(
     sync_languages_ui(ui);
     let default_theme_state = ThemeUiState::default();
     let sys_app = bridge::current_system_appearance();
-    sync_theme_props_to_window(ui, &default_theme_state, sys_app.reduced_motion, true, true);
+    sync_theme_props_to_window(
+        ui,
+        &default_theme_state,
+        locale,
+        sys_app.reduced_motion,
+        true,
+        true,
+    );
     let status_label = format_connection_status(locale, conn_state);
     ui.set_connected(false);
     ui.set_has_auth_error(false);
@@ -540,6 +548,7 @@ fn build_controller_internal(
         #[cfg(not(feature = "lite"))]
         selected_download_ids: HashSet::new(),
         storage_status_note: String::new(),
+        tailscale_status: bridge::query_tailscale_status(),
     }));
 
     #[cfg(not(feature = "lite"))]
@@ -634,8 +643,8 @@ fn build_controller_internal(
                 cache.ensure_dirs();
                 let disk_prefs = load_preferences(Some(prefs_path.as_path()));
                 let lite_cat = lite_library::load_catalog(&data_dir).ok().flatten();
-                let lite_pls = lite_library::LitePlaylistStore::load_playlists(&data_dir)
-                    .unwrap_or_default();
+                let lite_pls =
+                    lite_library::LitePlaylistStore::load_playlists(&data_dir).unwrap_or_default();
                 let lite_recents =
                     lite_library::load_recently_played(&data_dir).unwrap_or_default();
                 let lite_folder = lite_library::load_folder_state(&data_dir).ok().flatten();
@@ -686,8 +695,7 @@ fn build_controller_internal(
                 st.theme_ui.editor = ed;
             }
             if !lite_recents.is_empty() {
-                st.prefs.recent_track_ids =
-                    lite_recents.iter().map(|id| id.to_string()).collect();
+                st.prefs.recent_track_ids = lite_recents.iter().map(|id| id.to_string()).collect();
             } else if st.prefs.recent_track_ids.is_empty() {
                 st.prefs.recent_track_ids = disk_prefs.recent_track_ids;
             }
@@ -969,6 +977,18 @@ fn build_controller_internal(
                             } else {
                                 ctrl_boot.state.lock().unwrap().server_name.clone()
                             };
+                            let mut merged_eps = merged_eps;
+                            if let Ok(net_info) = ApiClient::new(&resolved_url, &tok_cur)
+                                .network_endpoints()
+                                .await
+                            {
+                                let remote_urls: Vec<String> =
+                                    net_info.endpoints.into_iter().map(|e| e.url).collect();
+                                if !remote_urls.is_empty() {
+                                    merged_eps =
+                                        merge_endpoints(&resolved_url, &merged_eps, &remote_urls);
+                                }
+                            }
                             if let Ok(Some(mut creds)) = ctrl_boot.store.load_credentials() {
                                 creds.server_url = resolved_url.clone();
                                 creds.server_id = new_sid.clone();
@@ -1286,8 +1306,14 @@ impl AppController {
                 .artist_detail_rebuilds
                 .load(Ordering::Relaxed),
             search_rebuilds: self.ui_sync_metrics.search_rebuilds.load(Ordering::Relaxed),
-            devices_rebuilds: self.ui_sync_metrics.devices_rebuilds.load(Ordering::Relaxed),
-            pairing_rebuilds: self.ui_sync_metrics.pairing_rebuilds.load(Ordering::Relaxed),
+            devices_rebuilds: self
+                .ui_sync_metrics
+                .devices_rebuilds
+                .load(Ordering::Relaxed),
+            pairing_rebuilds: self
+                .ui_sync_metrics
+                .pairing_rebuilds
+                .load(Ordering::Relaxed),
             connection_status_updates: self
                 .ui_sync_metrics
                 .connection_status_updates
@@ -1337,9 +1363,25 @@ impl AppController {
             cache_kb,
             &stream_err,
         );
+        self.sync_tailscale_ui();
         self.ui_sync_metrics
             .connection_status_updates
             .fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn sync_tailscale_ui(&self) {
+        let Some(ui) = self.weak_app.upgrade() else {
+            return;
+        };
+        let (locale, ts) = {
+            let st = self.state.lock().unwrap();
+            (st.locale, st.tailscale_status.clone())
+        };
+        let (status_text, action_label) = format_tailscale_ui_status(locale, &ts);
+        ui.set_tailscale_status_text(SharedString::from(status_text));
+        ui.set_tailscale_active(ts.vpn_active);
+        ui.set_tailscale_installed(ts.installed);
+        ui.set_tailscale_action_label(SharedString::from(action_label));
     }
 
     pub fn sync_pairing_ui(&self) {
@@ -1469,9 +1511,7 @@ impl AppController {
 
         ui.set_selected_album_id(SharedString::from(sel_album_id.as_str()));
         ui.set_selected_album(sel_alb_item);
-        update_or_set_vec_model(ui.get_album_tracks(), alb_tr, |m| {
-            ui.set_album_tracks(m)
-        });
+        update_or_set_vec_model(ui.get_album_tracks(), alb_tr, |m| ui.set_album_tracks(m));
         self.ui_sync_metrics
             .album_detail_rebuilds
             .fetch_add(1, Ordering::Relaxed);
@@ -1591,7 +1631,10 @@ impl AppController {
                 let id_str = alb.id.to_string();
                 if let Some(art) = st.artwork_pixels.get(&id_str) {
                     px.insert(id_str.clone(), art.clone());
-                    vers.insert(id_str.clone(), st.artwork_versions.get(&id_str).copied().unwrap_or(0));
+                    vers.insert(
+                        id_str.clone(),
+                        st.artwork_versions.get(&id_str).copied().unwrap_or(0),
+                    );
                 }
             }
             (
@@ -1750,8 +1793,8 @@ impl AppController {
             .iter()
             .map(|a| lookup.artist_to_item(locale, a, arts))
             .collect();
-        let s_total = (s_songs.len() + s_albs.len() + s_arts.len())
-            .max(usize::from(best.is_some()));
+        let s_total =
+            (s_songs.len() + s_albs.len() + s_arts.len()).max(usize::from(best.is_some()));
         let s_sub = if last_query.trim().is_empty() {
             String::new()
         } else {
@@ -1759,9 +1802,7 @@ impl AppController {
         };
 
         update_or_set_vec_model(ui.get_search_songs(), s_songs, |m| ui.set_search_songs(m));
-        update_or_set_vec_model(ui.get_search_albums(), s_albs, |m| {
-            ui.set_search_albums(m)
-        });
+        update_or_set_vec_model(ui.get_search_albums(), s_albs, |m| ui.set_search_albums(m));
         update_or_set_vec_model(ui.get_search_artists(), s_arts, |m| {
             ui.set_search_artists(m)
         });
@@ -1822,7 +1863,10 @@ impl AppController {
             for id in needed_albums {
                 if let Some(art) = st.artwork_pixels.get(&id) {
                     px.insert(id.clone(), art.clone());
-                    vers.insert(id.clone(), st.artwork_versions.get(&id).copied().unwrap_or(0));
+                    vers.insert(
+                        id.clone(),
+                        st.artwork_versions.get(&id).copied().unwrap_or(0),
+                    );
                 }
             }
             (
@@ -2122,14 +2166,28 @@ impl AppController {
         let art_imgs = sync_slint_artwork_cache_map(&art_pixels, &art_versions);
         let lookup = CatalogLookup::from_slices(&artists, &albums, &tracks);
 
-        let (recent_t, added_t, recent_alb, home_art) =
-            build_home_models(locale, &lookup, &recent_ids, &tracks, &albums, &artists, &art_imgs);
-        let (lib_alb, lib_art, lib_tr) =
-            build_library_models(locale, sort_mode, &lookup, &albums, &artists, &tracks, &art_imgs);
+        let (recent_t, added_t, recent_alb, home_art) = build_home_models(
+            locale,
+            &lookup,
+            &recent_ids,
+            &tracks,
+            &albums,
+            &artists,
+            &art_imgs,
+        );
+        let (lib_alb, lib_art, lib_tr) = build_library_models(
+            locale, sort_mode, &lookup, &albums, &artists, &tracks, &art_imgs,
+        );
         let (sel_alb_item, alb_tr) =
             build_album_detail_models(locale, &lookup, &sel_album_id, &tracks, &art_imgs);
-        let (sel_art_item, art_alb, art_tr) =
-            build_artist_detail_models(locale, &lookup, &sel_artist_id, &artists, &tracks, &art_imgs);
+        let (sel_art_item, art_alb, art_tr) = build_artist_detail_models(
+            locale,
+            &lookup,
+            &sel_artist_id,
+            &artists,
+            &tracks,
+            &art_imgs,
+        );
         let (devs, devs_sub) = build_device_items(locale, device_id.as_deref(), &devices);
         let lib_sum = format_catalog_summary(locale, &albums, &tracks, &artists);
 
@@ -2149,15 +2207,11 @@ impl AppController {
         update_or_set_vec_model(ui.get_recent_tracks(), recent_t, |m| {
             ui.set_recent_tracks(m)
         });
-        update_or_set_vec_model(ui.get_added_tracks(), added_t, |m| {
-            ui.set_added_tracks(m)
-        });
+        update_or_set_vec_model(ui.get_added_tracks(), added_t, |m| ui.set_added_tracks(m));
         update_or_set_vec_model(ui.get_recent_albums(), recent_alb, |m| {
             ui.set_recent_albums(m)
         });
-        update_or_set_vec_model(ui.get_home_artists(), home_art, |m| {
-            ui.set_home_artists(m)
-        });
+        update_or_set_vec_model(ui.get_home_artists(), home_art, |m| ui.set_home_artists(m));
         update_or_set_vec_model(ui.get_library_albums(), lib_alb, |m| {
             ui.set_library_albums(m)
         });
@@ -2170,17 +2224,11 @@ impl AppController {
 
         ui.set_selected_album_id(SharedString::from(sel_album_id.as_str()));
         ui.set_selected_album(sel_alb_item);
-        update_or_set_vec_model(ui.get_album_tracks(), alb_tr, |m| {
-            ui.set_album_tracks(m)
-        });
+        update_or_set_vec_model(ui.get_album_tracks(), alb_tr, |m| ui.set_album_tracks(m));
         ui.set_selected_artist_id(SharedString::from(sel_artist_id.as_str()));
         ui.set_selected_artist(sel_art_item);
-        update_or_set_vec_model(ui.get_artist_albums(), art_alb, |m| {
-            ui.set_artist_albums(m)
-        });
-        update_or_set_vec_model(ui.get_artist_tracks(), art_tr, |m| {
-            ui.set_artist_tracks(m)
-        });
+        update_or_set_vec_model(ui.get_artist_albums(), art_alb, |m| ui.set_artist_albums(m));
+        update_or_set_vec_model(ui.get_artist_tracks(), art_tr, |m| ui.set_artist_tracks(m));
 
         let revoked_count = devices.iter().filter(|d| d.revoked_at.is_some()).count() as i32;
         update_or_set_vec_model(ui.get_devices(), devs, |m| ui.set_devices(m));
@@ -2299,14 +2347,28 @@ impl AppController {
         let art_imgs = sync_slint_artwork_cache_map(&art_pixels, &art_versions);
         let lookup = CatalogLookup::from_slices(&artists, &albums, &tracks);
 
-        let (recent_tracks, added_tracks, recent_albums, home_artists) =
-            build_home_models(locale, &lookup, &recent_ids, &tracks, &albums, &artists, &art_imgs);
-        let (lib_albums, lib_artists, lib_tracks) =
-            build_library_models(locale, sort_mode, &lookup, &albums, &artists, &tracks, &art_imgs);
+        let (recent_tracks, added_tracks, recent_albums, home_artists) = build_home_models(
+            locale,
+            &lookup,
+            &recent_ids,
+            &tracks,
+            &albums,
+            &artists,
+            &art_imgs,
+        );
+        let (lib_albums, lib_artists, lib_tracks) = build_library_models(
+            locale, sort_mode, &lookup, &albums, &artists, &tracks, &art_imgs,
+        );
         let (sel_album, alb_tracks) =
             build_album_detail_models(locale, &lookup, &sel_album_id, &tracks, &art_imgs);
-        let (sel_artist, art_albums, art_tracks) =
-            build_artist_detail_models(locale, &lookup, &sel_artist_id, &artists, &tracks, &art_imgs);
+        let (sel_artist, art_albums, art_tracks) = build_artist_detail_models(
+            locale,
+            &lookup,
+            &sel_artist_id,
+            &artists,
+            &tracks,
+            &art_imgs,
+        );
 
         let (devices_items, devices_subtitle) =
             build_device_items(locale, device_id.as_deref(), &devices);
@@ -2324,6 +2386,7 @@ impl AppController {
         sync_theme_props_to_window(
             &ui,
             &theme_ui_state,
+            locale,
             os_reduced_motion,
             sync_theme_inputs,
             sync_theme_inputs,
@@ -2961,7 +3024,8 @@ impl AppController {
 
         let (items, selected_count, note) = {
             let mut st = self.state.lock().unwrap();
-            st.selected_download_ids.retain(|id| records.contains_key(id));
+            st.selected_download_ids
+                .retain(|id| records.contains_key(id));
             let s = strings_for(st.locale);
             let active_id = if st.playback.status == PlaybackStatus::Stopped {
                 None
@@ -3121,8 +3185,7 @@ impl AppController {
         };
 
         let cur_art = cur_art_raw.and_then(|(id, ver, art)| {
-            sync_slint_artwork_cache_subset(&[(id.clone(), ver, art)])
-                .remove(&id)
+            sync_slint_artwork_cache_subset(&[(id.clone(), ver, art)]).remove(&id)
         });
         let mut playback_snap = playback_snap_raw;
         playback_snap.1 = cur_art;
@@ -3498,10 +3561,6 @@ impl AppController {
     }
 
     pub fn search_blocking(&self, query: &str) {
-        self.execute_search_now(query.to_string());
-    }
-
-    fn execute_search_now(&self, query: String) {
         let trimmed = query.trim().to_string();
         let (gen, client_opt, all_albums, all_artists, all_tracks) = {
             let mut st = self.state.lock().unwrap();
@@ -3518,7 +3577,6 @@ impl AppController {
                 st.tracks.clone(),
             )
         };
-
         if trimmed.is_empty() {
             if let Some(ui) = self.weak_app.upgrade() {
                 ui.set_search_loading(false);
@@ -3527,14 +3585,7 @@ impl AppController {
             self.sync_search_ui();
             return;
         }
-
-        if let Some(ui) = self.weak_app.upgrade() {
-            ui.set_search_loading(true);
-            ui.set_search_error(SharedString::new());
-        }
-
         let offline_resp = search_catalog(&all_artists, &all_albums, &all_tracks, &trimmed);
-
         if let Some(client) = client_opt {
             let res = self.runtime.block_on(client.search_catalog(&trimmed));
             let mut st = self.state.lock().unwrap();
@@ -3569,17 +3620,103 @@ impl AppController {
         self.sync_search_ui();
     }
 
+    fn execute_search_now(&self, query: String) {
+        let trimmed = query.trim().to_string();
+        let (gen, client_opt, all_albums, all_artists, all_tracks) = {
+            let mut st = self.state.lock().unwrap();
+            st.search_generation = st.search_generation.saturating_add(1);
+            st.last_search_query = trimmed.clone();
+            if trimmed.is_empty() {
+                st.clear_search();
+            }
+            (
+                st.search_generation,
+                st.api_client(),
+                st.albums.clone(),
+                st.artists.clone(),
+                st.tracks.clone(),
+            )
+        };
+
+        if trimmed.is_empty() {
+            if let Some(ui) = self.weak_app.upgrade() {
+                ui.set_search_loading(false);
+                ui.set_search_error(SharedString::new());
+            }
+            self.sync_search_ui();
+            return;
+        }
+
+        // Apply instant local catalog matches immediately while remote search runs
+        let offline_resp = search_catalog(&all_artists, &all_albums, &all_tracks, &trimmed);
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.search_generation == gen {
+                st.apply_search_response(offline_resp.clone());
+            }
+        }
+        self.sync_search_ui();
+
+        if let Some(client) = client_opt {
+            if let Some(ui) = self.weak_app.upgrade() {
+                ui.set_search_loading(true);
+                ui.set_search_error(SharedString::new());
+            }
+            let c_bg = self.clone_handle();
+            self.runtime.spawn(async move {
+                let res = client.search_catalog(&trimmed).await;
+                let mut err_text = None::<String>;
+                let stale = {
+                    let mut st = c_bg.state.lock().unwrap();
+                    if st.search_generation != gen {
+                        true
+                    } else {
+                        match res {
+                            Ok(resp) => {
+                                st.apply_search_response(resp);
+                            }
+                            Err(e) => {
+                                st.apply_search_response(offline_resp);
+                                err_text = Some(e.to_string());
+                            }
+                        }
+                        false
+                    }
+                };
+                if !stale {
+                    let c_ui = c_bg.clone_handle();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let still_current = c_ui.state.lock().unwrap().search_generation == gen;
+                        if !still_current {
+                            return;
+                        }
+                        if let Some(ui) = c_ui.weak_app.upgrade() {
+                            ui.set_search_loading(false);
+                            ui.set_search_error(
+                                err_text.map(SharedString::from).unwrap_or_default(),
+                            );
+                        }
+                        c_ui.sync_search_ui();
+                    });
+                }
+            });
+        } else if let Some(ui) = self.weak_app.upgrade() {
+            ui.set_search_loading(false);
+        }
+    }
+
     pub fn set_locale_and_persist(&self, raw_code: &str) {
         let Some(locale) = Locale::from_code(raw_code) else {
             return;
         };
-        {
+        let prefs = {
             let mut st = self.state.lock().unwrap();
             st.locale = locale;
             st.theme_ui.error.clear();
             st.prefs.locale = Some(locale.code().into());
-            let _ = save_preferences(Some(self.prefs_path.as_path()), &st.prefs);
-        }
+            st.prefs.clone()
+        };
+        self.persist_prefs_async(prefs);
         self.sync_ui_full();
     }
 
@@ -3587,11 +3724,18 @@ impl AppController {
         let Some(ui) = self.weak_app.upgrade() else {
             return;
         };
-        let (theme_state, os_reduced_motion) = {
+        let (theme_state, locale, os_reduced_motion) = {
             let st = self.state.lock().unwrap();
-            (st.theme_ui.clone(), st.os_reduced_motion)
+            (st.theme_ui.clone(), st.locale, st.os_reduced_motion)
         };
-        sync_theme_props_to_window(&ui, &theme_state, os_reduced_motion, sync_hex, sync_rgb);
+        sync_theme_props_to_window(
+            &ui,
+            &theme_state,
+            locale,
+            os_reduced_motion,
+            sync_hex,
+            sync_rgb,
+        );
     }
 
     pub fn set_appearance_mode(&self, raw_mode: &str) {
@@ -3844,7 +3988,9 @@ impl AppController {
                 st.active_stream_quality = "local".to_string();
                 st.active_stream_format = track.file_format.clone();
                 st.active_stream_server_url.clear();
-                st.stream_quality_note = strings_for(st.locale).stream_local_download_note.to_string();
+                st.stream_quality_note = strings_for(st.locale)
+                    .stream_local_download_note
+                    .to_string();
             } else {
                 st.active_stream_quality = eff.clone();
                 st.active_stream_format = if eff.starts_with("mp3_") {
@@ -3915,11 +4061,7 @@ impl AppController {
 
             let prev_override = st.session_stream_override.clone();
             if let Some(q) = explicit_quality {
-                let valid = st
-                    .download_capabilities
-                    .profiles
-                    .iter()
-                    .any(|p| p.id == q);
+                let valid = st.download_capabilities.profiles.iter().any(|p| p.id == q);
                 if !valid {
                     st.stream_quality_error =
                         format!("Streaming profile '{}' is unavailable on this server", q);
@@ -3936,8 +4078,9 @@ impl AppController {
             };
             if crate::playback::downloaded_track_path(&tr.id).is_some() {
                 st.pending_session_stream_override = None;
-                st.stream_quality_note =
-                    strings_for(st.locale).stream_local_download_note.to_string();
+                st.stream_quality_note = strings_for(st.locale)
+                    .stream_local_download_note
+                    .to_string();
                 return;
             }
             if matches!(
@@ -3972,11 +4115,7 @@ impl AppController {
         if let Some((tr, url, tok, target_q, pos_ms)) = switch_req {
             let (stream_url, resolved_tok, _) =
                 crate::playback::resolve_platform_play_target_with_quality(
-                    &url,
-                    &tok,
-                    &tr,
-                    None,
-                    &target_q,
+                    &url, &tok, &tr, None, &target_q,
                 );
             if !stream_url.is_empty() && !crate::playback::is_local_file_target(&stream_url) {
                 bridge::audio_switch_quality(&stream_url, &resolved_tok, &tr.id, pos_ms);
@@ -4362,7 +4501,25 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
         ui.on_theme_target_selected(move |raw_target| {
             {
                 let mut st = ctrl.state.lock().unwrap();
-                st.theme_ui.editor.target = ThemeColorTarget::from_str_lossy(raw_target.as_str());
+                let tgt = ThemeColorTarget::from_str_lossy(raw_target.as_str());
+                st.theme_ui.editor.target = tgt;
+                let slot = match tgt {
+                    ThemeColorTarget::Accent => ThemeColorSlot::AccentPrimary,
+                    ThemeColorTarget::Background => ThemeColorSlot::BgMain,
+                };
+                st.theme_ui.editor.select_slot(slot);
+                st.theme_ui.error.clear();
+            }
+            ctrl.sync_theme_ui(true, true);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_theme_slot_selected(move |raw_slot| {
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                let slot = ThemeColorSlot::from_str_lossy(raw_slot.as_str());
+                st.theme_ui.editor.select_slot(slot);
                 st.theme_ui.error.clear();
             }
             ctrl.sync_theme_ui(true, true);
@@ -4373,13 +4530,8 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
         ui.on_theme_hsv_changed(move |h, sv_s, v| {
             {
                 let mut st = ctrl.state.lock().unwrap();
-                let loc = st.locale;
-                match st.theme_ui.editor.apply_hsv(h, sv_s, v) {
-                    Ok(()) => st.theme_ui.error.clear(),
-                    Err(e) => {
-                        st.theme_ui.error = format_theme_validation_error(loc, &e).to_string();
-                    }
-                }
+                let _report = st.theme_ui.editor.apply_slot_hsv(h, sv_s, v);
+                st.theme_ui.error.clear();
             }
             ctrl.sync_theme_ui(true, true);
         });
@@ -4390,8 +4542,8 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
             let applied = {
                 let mut st = ctrl.state.lock().unwrap();
                 let loc = st.locale;
-                match st.theme_ui.editor.apply_hex(hex.as_str()) {
-                    Ok(()) => {
+                match st.theme_ui.editor.apply_slot_hex(hex.as_str()) {
+                    Ok(_) => {
                         st.theme_ui.error.clear();
                         true
                     }
@@ -4410,8 +4562,12 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
             let applied = {
                 let mut st = ctrl.state.lock().unwrap();
                 let loc = st.locale;
-                match st.theme_ui.editor.apply_rgb(r.as_str(), g.as_str(), b.as_str()) {
-                    Ok(()) => {
+                match st
+                    .theme_ui
+                    .editor
+                    .apply_slot_rgb(r.as_str(), g.as_str(), b.as_str())
+                {
+                    Ok(_) => {
                         st.theme_ui.error.clear();
                         true
                     }
@@ -4422,6 +4578,27 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                 }
             };
             ctrl.sync_theme_ui(applied, false);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_theme_hsl_submitted(move |h, s, l| {
+            let applied = {
+                let mut st = ctrl.state.lock().unwrap();
+                let loc = st.locale;
+                match parse_hsl_channels(h.as_str(), s.as_str(), l.as_str()) {
+                    Ok(rgb) => {
+                        let _report = st.theme_ui.editor.apply_slot_color(rgb);
+                        st.theme_ui.error.clear();
+                        true
+                    }
+                    Err(e) => {
+                        st.theme_ui.error = format_theme_validation_error(loc, &e).to_string();
+                        false
+                    }
+                }
+            };
+            ctrl.sync_theme_ui(applied, applied);
         });
     }
     {
@@ -4461,6 +4638,17 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
     }
     {
         let ctrl = ctrl.clone();
+        ui.on_theme_reset_slot(move || {
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                st.theme_ui.editor.reset_active_slot();
+                st.theme_ui.error.clear();
+            }
+            ctrl.sync_theme_ui(true, true);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
         ui.on_theme_reset_default(move || {
             let prefs = {
                 let mut st = ctrl.state.lock().unwrap();
@@ -4471,6 +4659,54 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
             };
             ctrl.persist_prefs_async(prefs);
             ctrl.sync_theme_ui(true, true);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_theme_preview_suggestion(move || {
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                let slot = st.theme_ui.editor.active_slot;
+                let report = st.theme_ui.editor.contrast_report();
+                let target_slot = report
+                    .suggestion_for(slot)
+                    .map(|_| slot)
+                    .or_else(|| report.issues.first().map(|i| i.slot));
+                if let Some(ts) = target_slot {
+                    st.theme_ui.editor.preview_contrast_suggestion(ts);
+                }
+            }
+            ctrl.sync_theme_ui(true, true);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_theme_apply_suggestion(move || {
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                let slot = st.theme_ui.editor.active_slot;
+                let report = st.theme_ui.editor.contrast_report();
+                let target_slot = report
+                    .suggestion_for(slot)
+                    .map(|_| slot)
+                    .or_else(|| report.issues.first().map(|i| i.slot));
+                if let Some(ts) = target_slot {
+                    st.theme_ui.editor.apply_contrast_suggestion(ts);
+                }
+                st.theme_ui.error.clear();
+            }
+            ctrl.sync_theme_ui(true, true);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_theme_acknowledge_low_contrast(move || {
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                st.theme_ui.editor.acknowledge_low_contrast();
+                st.theme_ui.error.clear();
+            }
+            ctrl.sync_theme_ui(false, false);
         });
     }
     {
@@ -4508,6 +4744,56 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                         None
                     }
                 }
+            };
+            if let Some(prefs) = prefs_opt {
+                ctrl.persist_prefs_async(prefs);
+                if let Some(u) = weak_ui.upgrade() {
+                    u.set_theme_palette_name(SharedString::default());
+                }
+            }
+            ctrl.sync_theme_ui(true, true);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let weak_ui = ui.as_weak();
+        ui.on_theme_rename_palette(move |name| {
+            let prefs_opt = {
+                let mut st = ctrl.state.lock().unwrap();
+                let active_id = st.theme_ui.editor.prefs.active.id.clone();
+                st.theme_ui
+                    .editor
+                    .rename_custom_palette(&active_id, name.as_str())
+                    .map(|tp| {
+                        st.theme_ui.error.clear();
+                        st.prefs.theme = tp;
+                        st.prefs.clone()
+                    })
+            };
+            if let Some(prefs) = prefs_opt {
+                ctrl.persist_prefs_async(prefs);
+                if let Some(u) = weak_ui.upgrade() {
+                    u.set_theme_palette_name(SharedString::default());
+                }
+            }
+            ctrl.sync_theme_ui(false, false);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let weak_ui = ui.as_weak();
+        ui.on_theme_duplicate_palette(move |name| {
+            let prefs_opt = {
+                let mut st = ctrl.state.lock().unwrap();
+                let active_id = st.theme_ui.editor.prefs.active.id.clone();
+                st.theme_ui
+                    .editor
+                    .duplicate_palette(&active_id, name.as_str())
+                    .map(|tp| {
+                        st.theme_ui.error.clear();
+                        st.prefs.theme = tp;
+                        st.prefs.clone()
+                    })
             };
             if let Some(prefs) = prefs_opt {
                 ctrl.persist_prefs_async(prefs);
@@ -4649,7 +4935,13 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
             };
             #[cfg(feature = "lite")]
             {
-                let editing_id = ctrl.state.lock().unwrap().playlist_ui.editing_playlist_id.clone();
+                let editing_id = ctrl
+                    .state
+                    .lock()
+                    .unwrap()
+                    .playlist_ui
+                    .editing_playlist_id
+                    .clone();
                 let res = {
                     let mut store = ctrl.lite_playlists.lock().unwrap();
                     let out = if let Some(ref pid_str) = editing_id {
@@ -4672,11 +4964,10 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                             let mut st = ctrl.state.lock().unwrap();
                             upsert_playlist_summary(&mut st, updated.clone());
                             st.playlist_ui.selected_playlist_id = cid;
-                            if let Some(detail) = res.1.resolve_playlist_detail_slices(
-                                updated.id,
-                                &st.tracks,
-                                &st.albums,
-                            ) {
+                            if let Some(detail) = res
+                                .1
+                                .resolve_playlist_detail_slices(updated.id, &st.tracks, &st.albums)
+                            {
                                 apply_playlist_detail_update(&mut st, detail);
                             }
                             st.playlist_ui.editing_playlist_id = None;
@@ -4743,7 +5034,9 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                             });
                         }
                         Err(SharedError::Conflict { .. }) => {
-                            let msg = c_bg.apply_playlist_conflict_refresh(&client, Some(pid)).await;
+                            let msg = c_bg
+                                .apply_playlist_conflict_refresh(&client, Some(pid))
+                                .await;
                             let c_ui = c_bg.clone_handle();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = c_ui.weak_app.upgrade() {
@@ -4917,7 +5210,9 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                         let _ = slint::invoke_from_event_loop(move || c_ui.sync_playlists_ui());
                     }
                     Err(SharedError::Conflict { .. }) => {
-                        let _ = c_bg.apply_playlist_conflict_refresh(&client, Some(pid)).await;
+                        let _ = c_bg
+                            .apply_playlist_conflict_refresh(&client, Some(pid))
+                            .await;
                         let c_ui = c_bg.clone_handle();
                         let _ = slint::invoke_from_event_loop(move || c_ui.sync_playlists_ui());
                     }
@@ -4982,7 +5277,9 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                         let _ = slint::invoke_from_event_loop(move || c_ui.sync_playlists_ui());
                     }
                     Err(SharedError::Conflict { .. }) => {
-                        let _ = c_bg.apply_playlist_conflict_refresh(&client, Some(pid)).await;
+                        let _ = c_bg
+                            .apply_playlist_conflict_refresh(&client, Some(pid))
+                            .await;
                         let c_ui = c_bg.clone_handle();
                         let _ = slint::invoke_from_event_loop(move || c_ui.sync_playlists_ui());
                     }
@@ -4998,7 +5295,11 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
             let tid_str = track_id.to_string();
             let (title, artist, empty_playlists) = {
                 let mut st = ctrl.state.lock().unwrap();
-                let Some(t) = st.tracks.iter().find(|t| t.id.to_string() == tid_str).cloned()
+                let Some(t) = st
+                    .tracks
+                    .iter()
+                    .find(|t| t.id.to_string() == tid_str)
+                    .cloned()
                 else {
                     return;
                 };
@@ -5042,7 +5343,13 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
             }
             #[cfg(feature = "lite")]
             {
-                let has_target = ctrl.state.lock().unwrap().playlist_ui.add_target_track_id.is_some();
+                let has_target = ctrl
+                    .state
+                    .lock()
+                    .unwrap()
+                    .playlist_ui
+                    .add_target_track_id
+                    .is_some();
                 if !has_target {
                     return;
                 }
@@ -5290,7 +5597,9 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                         });
                     }
                     Err(SharedError::Conflict { .. }) => {
-                        let msg = c_bg.apply_playlist_conflict_refresh(&client, Some(pid)).await;
+                        let msg = c_bg
+                            .apply_playlist_conflict_refresh(&client, Some(pid))
+                            .await;
                         let c_ui = c_bg.clone_handle();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(ui) = c_ui.weak_app.upgrade() {
@@ -5329,6 +5638,12 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                             let _ = slint::invoke_from_event_loop(move || cu.sync_devices_ui());
                         }
                     }
+                });
+            } else if tab == 4 {
+                let c = ctrl.clone();
+                ctrl.runtime.spawn(async move {
+                    let cu = c.clone();
+                    let _ = slint::invoke_from_event_loop(move || cu.sync_storage_ui());
                 });
             }
         });
@@ -5667,11 +5982,7 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                 if q.is_empty() {
                     st.prefs.track_download_quality_overrides.remove(&tid);
                 } else {
-                    let valid = st
-                        .download_capabilities
-                        .profiles
-                        .iter()
-                        .any(|p| p.id == q);
+                    let valid = st.download_capabilities.profiles.iter().any(|p| p.id == q);
                     if !valid {
                         return;
                     }
@@ -6239,7 +6550,8 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                     .iter()
                     .any(|p| p.id == quality_id.as_str());
                 if !valid {
-                    st.stream_quality_error = format!("Streaming profile '{}' is unavailable", quality_id);
+                    st.stream_quality_error =
+                        format!("Streaming profile '{}' is unavailable", quality_id);
                     return;
                 }
                 st.prefs.stream_quality_global = Some(quality_id.to_string());
@@ -6265,7 +6577,8 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                     .iter()
                     .any(|p| p.id == quality_id.as_str());
                 if !valid {
-                    st.stream_quality_error = format!("Streaming profile '{}' is unavailable", quality_id);
+                    st.stream_quality_error =
+                        format!("Streaming profile '{}' is unavailable", quality_id);
                     return;
                 }
                 st.prefs.stream_quality_wifi = Some(quality_id.to_string());
@@ -6291,7 +6604,8 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                     .iter()
                     .any(|p| p.id == quality_id.as_str());
                 if !valid {
-                    st.stream_quality_error = format!("Streaming profile '{}' is unavailable", quality_id);
+                    st.stream_quality_error =
+                        format!("Streaming profile '{}' is unavailable", quality_id);
                     return;
                 }
                 st.prefs.stream_quality_mobile = Some(quality_id.to_string());
@@ -7019,6 +7333,30 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                                 } else {
                                     c.state.lock().unwrap().server_name.clone()
                                 };
+                                let mut merged_eps = merged_eps;
+                                if has_tok {
+                                    let tok = c.state.lock().unwrap().bearer_token.clone();
+                                    if !tok.trim().is_empty() {
+                                        if let Ok(net_info) =
+                                            ApiClient::new(&resolved_url, &tok)
+                                                .network_endpoints()
+                                                .await
+                                        {
+                                            let remote_urls: Vec<String> = net_info
+                                                .endpoints
+                                                .into_iter()
+                                                .map(|e| e.url)
+                                                .collect();
+                                            if !remote_urls.is_empty() {
+                                                merged_eps = merge_endpoints(
+                                                    &resolved_url,
+                                                    &merged_eps,
+                                                    &remote_urls,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
                                 if let Ok(Some(mut creds)) = c.store.load_credentials() {
                                     creds.server_url = resolved_url.clone();
                                     creds.server_id = new_sid.clone();
@@ -7073,7 +7411,12 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
                                 });
                             }
                             Err(err) => {
-                                let msg = err.to_string();
+                                let ts_vpn_active = c.state.lock().unwrap().tailscale_status.vpn_active;
+                                let msg = if harmonia_shared::is_tailscale_endpoint(&valid_url) && !ts_vpn_active {
+                                    tailscale_off_error_message(locale).to_string()
+                                } else {
+                                    err.to_string()
+                                };
                                 {
                                     let mut st = c.state.lock().unwrap();
                                     st.connection_state = ConnectionState::ConnectionFailed(msg.clone());
@@ -7276,10 +7619,95 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
     {
         let ctrl = ctrl.clone();
         ui.on_open_pairing(move || {
+            let fresh_ts = bridge::query_tailscale_status();
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                st.tailscale_status = fresh_ts;
+            }
             if let Some(ui) = ctrl.weak_app.upgrade() {
                 ui.set_pairing_open(true);
             }
+            ctrl.sync_tailscale_ui();
             ctrl.sync_pairing_ui();
+        });
+    }
+
+    {
+        let ctrl = ctrl.clone();
+        ui.on_open_tailscale(move || {
+            let _ = bridge::open_or_connect_tailscale();
+            let fresh_ts = bridge::query_tailscale_status();
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                st.tailscale_status = fresh_ts;
+            }
+            ctrl.sync_tailscale_ui();
+        });
+    }
+
+    {
+        let ctrl = ctrl.clone();
+        ui.on_refresh_tailscale(move || {
+            let fresh_ts = bridge::query_tailscale_status();
+            let prev_active = {
+                let mut st = ctrl.state.lock().unwrap();
+                let prev = st.tailscale_status.vpn_active;
+                st.tailscale_status = fresh_ts.clone();
+                prev
+            };
+            ctrl.sync_tailscale_ui();
+            #[cfg(not(feature = "lite"))]
+            if fresh_ts.vpn_active && !prev_active {
+                let c_bg = ctrl.clone();
+                let (url_cur, sid_cur, eps_cur, tok_cur) = {
+                    let st = c_bg.state.lock().unwrap();
+                    (
+                        st.server_url.clone(),
+                        st.server_id.clone(),
+                        st.endpoint_urls.clone(),
+                        st.bearer_token.clone(),
+                    )
+                };
+                if !url_cur.is_empty() && !tok_cur.trim().is_empty() {
+                    ctrl.runtime.spawn(async move {
+                        let http = reqwest::Client::builder()
+                            .connect_timeout(Duration::from_secs(5))
+                            .timeout(Duration::from_secs(6))
+                            .build()
+                            .unwrap_or_default();
+                        if let Ok((resolved_url, health, merged_eps)) =
+                            resolve_server_endpoint_for_network(
+                                &http,
+                                sid_cur.as_deref(),
+                                &url_cur,
+                                &eps_cur,
+                                true,
+                                false,
+                                DISCOVERY_DEFAULT_PORT,
+                            )
+                            .await
+                        {
+                            let new_sid = (!health.server_id.trim().is_empty())
+                                .then(|| health.server_id.clone())
+                                .or(sid_cur);
+                            let mut st = c_bg.state.lock().unwrap();
+                            st.server_url = resolved_url.clone();
+                            st.server_id = new_sid.clone();
+                            st.endpoint_urls = merged_eps.clone();
+                            st.prefs.server_url = Some(resolved_url);
+                            st.prefs.server_id = new_sid;
+                            st.prefs.endpoint_urls = merged_eps;
+                            drop(st);
+                            let c_ui = c_bg.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                c_ui.sync_connection_and_settings_ui();
+                                c_ui.refresh_all_async();
+                                c_ui.start_ws_sync();
+                            });
+                        }
+                    });
+                }
+            }
         });
     }
 
@@ -7539,6 +7967,95 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
 
     #[cfg(not(feature = "lite"))]
     {
+        let ctrl_ts = ctrl.clone();
+        bridge::set_tailscale_status_callback(Box::new(move |status| {
+            let (vpn_turned_on, should_reconnect, url_cur, sid_cur, eps_cur, tok_cur) = {
+                let mut st = ctrl_ts.state.lock().unwrap();
+                let prev_active = st.tailscale_status.vpn_active;
+                st.tailscale_status = status.clone();
+                let turned_on = status.vpn_active && !prev_active;
+                let has_token = !st.bearer_token.trim().is_empty();
+                let disconnected_or_err = matches!(
+                    st.connection_state,
+                    ConnectionState::Offline | ConnectionState::ConnectionFailed(_)
+                );
+                let reconnect =
+                    has_token && (turned_on || (status.vpn_active && disconnected_or_err));
+                (
+                    turned_on,
+                    reconnect,
+                    st.server_url.clone(),
+                    st.server_id.clone(),
+                    st.endpoint_urls.clone(),
+                    st.bearer_token.clone(),
+                )
+            };
+            let c_ui = ctrl_ts.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                c_ui.sync_tailscale_ui();
+            });
+            if should_reconnect && !url_cur.is_empty() && !tok_cur.trim().is_empty() {
+                let c_bg = ctrl_ts.clone();
+                ctrl_ts.runtime.spawn(async move {
+                    let http = reqwest::Client::builder()
+                        .connect_timeout(Duration::from_secs(5))
+                        .timeout(Duration::from_secs(6))
+                        .build()
+                        .unwrap_or_default();
+                    if let Ok((resolved_url, health, merged_eps)) =
+                        resolve_server_endpoint_for_network(
+                            &http,
+                            sid_cur.as_deref(),
+                            &url_cur,
+                            &eps_cur,
+                            vpn_turned_on,
+                            !vpn_turned_on,
+                            DISCOVERY_DEFAULT_PORT,
+                        )
+                        .await
+                    {
+                        let mut final_eps = merged_eps;
+                        if let Ok(net_info) = ApiClient::new(&resolved_url, &tok_cur)
+                            .network_endpoints()
+                            .await
+                        {
+                            let remote_urls: Vec<String> =
+                                net_info.endpoints.into_iter().map(|e| e.url).collect();
+                            if !remote_urls.is_empty() {
+                                final_eps =
+                                    merge_endpoints(&resolved_url, &final_eps, &remote_urls);
+                            }
+                        }
+                        let new_sid = (!health.server_id.trim().is_empty())
+                            .then(|| health.server_id.clone())
+                            .or(sid_cur);
+                        if let Ok(Some(mut creds)) = c_bg.store.load_credentials() {
+                            creds.server_url = resolved_url.clone();
+                            creds.server_id = new_sid.clone();
+                            creds.endpoint_urls = final_eps.clone();
+                            let _ = c_bg.store.save_credentials(&creds);
+                        }
+                        {
+                            let mut st = c_bg.state.lock().unwrap();
+                            st.server_url = resolved_url.clone();
+                            st.server_id = new_sid.clone();
+                            st.endpoint_urls = final_eps.clone();
+                            st.prefs.server_url = Some(resolved_url);
+                            st.prefs.server_id = new_sid;
+                            st.prefs.endpoint_urls = final_eps;
+                            let _ = save_preferences(Some(c_bg.prefs_path.as_path()), &st.prefs);
+                        }
+                        let c_done = c_bg.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            c_done.sync_connection_and_settings_ui();
+                            c_done.refresh_all_async();
+                            c_done.start_ws_sync();
+                        });
+                    }
+                });
+            }
+        }));
+
         let ctrl_net = ctrl.clone();
         bridge::set_network_changed_callback(Box::new(move |kind| {
             // Always drop stale keep-alive sockets across any network/VPN/route transition.
@@ -7718,17 +8235,23 @@ fn wire_callbacks(ui: &HarmoniaMobileApp, ctrl: &Arc<AppController>) {
 fn format_quality_switch_error(code: i64, detail: &str) -> String {
     let clean_detail = detail.trim();
     match code {
-        -501 => "Selected streaming quality is unavailable on this server; continuing current stream."
-            .to_string(),
+        -501 => {
+            "Selected streaming quality is unavailable on this server; continuing current stream."
+                .to_string()
+        }
         -401 => "Stream authentication failed (401); continuing current stream.".to_string(),
         -404 => "Track stream not found (404); continuing current stream.".to_string(),
-        -408 => "Quality switch timed out on current network; continuing current stream.".to_string(),
+        -408 => {
+            "Quality switch timed out on current network; continuing current stream.".to_string()
+        }
         -500 => "Server error preparing stream quality; continuing current stream.".to_string(),
         -2 => {
             if clean_detail.is_empty() {
                 "Network error switching quality; continuing current stream.".to_string()
             } else {
-                format!("Network error switching quality ({clean_detail}); continuing current stream.")
+                format!(
+                    "Network error switching quality ({clean_detail}); continuing current stream."
+                )
             }
         }
         _ => {
@@ -7772,7 +8295,12 @@ pub fn effective_stream_quality_for(st: &RuntimeState) -> String {
             q_mobile,
         )
     };
-    if st.download_capabilities.profiles.iter().any(|p| p.id == raw) {
+    if st
+        .download_capabilities
+        .profiles
+        .iter()
+        .any(|p| p.id == raw)
+    {
         raw
     } else {
         "original".to_string()
@@ -7939,7 +8467,9 @@ fn sync_slint_artwork_cache_map(
     map
 }
 
-fn sync_slint_artwork_cache_subset(items: &[(String, u64, DecodedArtwork)]) -> HashMap<String, Image> {
+fn sync_slint_artwork_cache_subset(
+    items: &[(String, u64, DecodedArtwork)],
+) -> HashMap<String, Image> {
     let mut map = HashMap::with_capacity(items.len());
     ANDROID_ART_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -7981,11 +8511,7 @@ fn sync_track_model_downloads(
             continue;
         };
         let (new_state, new_prog, new_qual) = if let Some(rec) = records.get(item.id.as_str()) {
-            (
-                rec.state.as_str(),
-                rec.progress(),
-                rec.quality_id.as_str(),
-            )
+            (rec.state.as_str(), rec.progress(), rec.quality_id.as_str())
         } else {
             ("", 0.0, "")
         };
@@ -8206,7 +8732,12 @@ pub fn sort_albums_refs<'a>(albums: &'a [Album], sort_mode: i32) -> Vec<&'a Albu
             keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
             return keyed.into_iter().map(|(_, _, a)| a).collect();
         }
-        2 => refs.sort_by(|a, b| b.year.unwrap_or(0).cmp(&a.year.unwrap_or(0)).then(a.id.cmp(&b.id))),
+        2 => refs.sort_by(|a, b| {
+            b.year
+                .unwrap_or(0)
+                .cmp(&a.year.unwrap_or(0))
+                .then(a.id.cmp(&b.id))
+        }),
         3 => refs.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id))),
         _ => {}
     }
@@ -8218,7 +8749,15 @@ pub fn sort_tracks_refs<'a>(tracks: &'a [Track], sort_mode: i32) -> Vec<&'a Trac
     if sort_mode == 1 {
         let mut keyed: Vec<(String, i32, i32, uuid::Uuid, &'a Track)> = refs
             .into_iter()
-            .map(|t| (t.title.to_lowercase(), t.disc_number, t.track_number, t.id, t))
+            .map(|t| {
+                (
+                    t.title.to_lowercase(),
+                    t.disc_number,
+                    t.track_number,
+                    t.id,
+                    t,
+                )
+            })
             .collect();
         keyed.sort_by(|a, b| {
             a.0.cmp(&b.0)
@@ -8371,10 +8910,8 @@ fn build_home_models(
         .map(|a| lookup.album_to_item(locale, a, art_imgs))
         .collect();
 
-    let mut artist_refs: Vec<(String, &Artist)> = artists
-        .iter()
-        .map(|a| (a.name.to_lowercase(), a))
-        .collect();
+    let mut artist_refs: Vec<(String, &Artist)> =
+        artists.iter().map(|a| (a.name.to_lowercase(), a)).collect();
     artist_refs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
     let home_art: Vec<ArtistItem> = artist_refs
         .into_iter()
@@ -8399,10 +8936,8 @@ fn build_library_models(
         .map(|a| lookup.album_to_item(locale, a, art_imgs))
         .collect();
 
-    let mut artist_refs: Vec<(String, &Artist)> = artists
-        .iter()
-        .map(|a| (a.name.to_lowercase(), a))
-        .collect();
+    let mut artist_refs: Vec<(String, &Artist)> =
+        artists.iter().map(|a| (a.name.to_lowercase(), a)).collect();
     artist_refs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
     let lib_art: Vec<ArtistItem> = artist_refs
         .into_iter()
@@ -8441,8 +8976,7 @@ fn build_album_detail_models(
 }
 
 fn track_credits_include_artist(track: &Track, artist_id: uuid::Uuid) -> bool {
-    track.artist_credits.iter().any(|c| c.id == artist_id)
-        || track.artist_ids.contains(&artist_id)
+    track.artist_credits.iter().any(|c| c.id == artist_id) || track.artist_ids.contains(&artist_id)
 }
 
 fn collect_artist_additional_tracks<'a>(
@@ -8623,9 +9157,7 @@ fn apply_playback_to_ui(
     ui.set_duration_text(SharedString::from(total_dur.as_str()));
     ui.set_shuffle_enabled(shuf);
     ui.set_repeat_mode(SharedString::from(rep_code.as_str()));
-    update_or_set_vec_model(ui.get_queue_items(), queue_items, |m| {
-        ui.set_queue_items(m)
-    });
+    update_or_set_vec_model(ui.get_queue_items(), queue_items, |m| ui.set_queue_items(m));
     ui.set_stream_error(SharedString::from(stream_err));
 }
 
@@ -8663,16 +9195,25 @@ impl<'a> CatalogLookup<'a> {
         for tr in tracks {
             tracks_by_id.insert(tr.id, tr);
             *album_track_counts.entry(tr.album_id).or_insert(0) += 1;
-            if let Some(owner_aid) = albums_by_id.get(&tr.album_id).and_then(|a| a.album_artist_id) {
+            if let Some(owner_aid) = albums_by_id
+                .get(&tr.album_id)
+                .and_then(|a| a.album_artist_id)
+            {
                 artist_track_ids.entry(owner_aid).or_default().insert(tr.id);
             }
             for c in &tr.artist_credits {
                 artist_track_ids.entry(c.id).or_default().insert(tr.id);
-                artist_appearance_albums.entry(c.id).or_default().push(tr.album_id);
+                artist_appearance_albums
+                    .entry(c.id)
+                    .or_default()
+                    .push(tr.album_id);
             }
             for &aid in &tr.artist_ids {
                 artist_track_ids.entry(aid).or_default().insert(tr.id);
-                artist_appearance_albums.entry(aid).or_default().push(tr.album_id);
+                artist_appearance_albums
+                    .entry(aid)
+                    .or_default()
+                    .push(tr.album_id);
             }
         }
         let artist_unique_track_counts = artist_track_ids
@@ -8792,10 +9333,7 @@ impl<'a> CatalogLookup<'a> {
             .map(|(_, name)| name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        let artist_id = credits
-            .first()
-            .map(|(id, _)| id.as_str())
-            .unwrap_or("");
+        let artist_id = credits.first().map(|(id, _)| id.as_str()).unwrap_or("");
         let credit_items: Vec<ArtistCreditItem> = credits
             .iter()
             .map(|(id, name)| ArtistCreditItem {
@@ -8804,7 +9342,14 @@ impl<'a> CatalogLookup<'a> {
             })
             .collect();
         let album_title = alb_opt.map(|a| a.title.as_str()).unwrap_or("");
-        build_track_item(track, &artist_name, album_title, artist_id, credit_items, arts)
+        build_track_item(
+            track,
+            &artist_name,
+            album_title,
+            artist_id,
+            credit_items,
+            arts,
+        )
     }
 }
 
@@ -8924,7 +9469,9 @@ pub fn apply_locale_to_window(ui: &HarmoniaMobileApp, locale: Locale) {
     g.set_playlist_save_btn(SharedString::from(s.playlist_save_btn));
     g.set_playlist_add_popup_title(SharedString::from(s.playlist_add_popup_title));
     g.set_playlist_add_action_label(SharedString::from(s.playlist_add_action_label));
-    g.set_playlist_quick_create_placeholder(SharedString::from(s.playlist_quick_create_placeholder));
+    g.set_playlist_quick_create_placeholder(SharedString::from(
+        s.playlist_quick_create_placeholder,
+    ));
     g.set_playlist_quick_create_btn(SharedString::from(s.playlist_quick_create_btn));
     g.set_playlist_cover_crop_title(SharedString::from(s.playlist_cover_crop_title));
     g.set_playlist_choose_image_btn(SharedString::from(s.playlist_choose_image_btn));
@@ -9020,6 +9567,13 @@ pub fn apply_locale_to_window(ui: &HarmoniaMobileApp, locale: Locale) {
     g.set_theme_save_btn(SharedString::from(s.theme_save_btn));
     g.set_theme_cancel_preview_btn(SharedString::from(s.theme_cancel_preview_btn));
     g.set_theme_reset_btn(SharedString::from(s.theme_reset_btn));
+    g.set_theme_reset_slot_btn(SharedString::from(s.theme_reset_slot_btn));
+    g.set_theme_rename_palette_btn(SharedString::from(s.theme_rename_palette_btn));
+    g.set_theme_duplicate_palette_btn(SharedString::from(s.theme_duplicate_palette_btn));
+    g.set_theme_preview_suggestion_btn(SharedString::from(s.theme_preview_suggestion_btn));
+    g.set_theme_apply_suggestion_btn(SharedString::from(s.theme_apply_suggestion_btn));
+    g.set_theme_keep_colors_btn(SharedString::from(s.theme_keep_colors_btn));
+    g.set_theme_slots_label(SharedString::from(s.theme_slots_label));
     g.set_theme_preview_notice(SharedString::from(s.theme_preview_notice));
     g.set_theme_palettes_label(SharedString::from(s.theme_palettes_label));
     g.set_theme_palette_name_placeholder(SharedString::from(s.theme_palette_name_placeholder));
@@ -9090,8 +9644,58 @@ pub fn apply_locale_to_window(ui: &HarmoniaMobileApp, locale: Locale) {
     g.set_download_redownload_action(SharedString::from(s.download_redownload_action));
     g.set_settings_download_over_mobile(SharedString::from(s.settings_download_over_mobile));
     g.set_settings_download_wifi_only_note(SharedString::from(s.settings_download_wifi_only_note));
+    g.set_tailscale_refresh_btn(SharedString::from(match locale {
+        Locale::Ru => "Обновить",
+        Locale::En => "Refresh",
+    }));
 
     ui.set_current_locale(SharedString::from(locale.code()));
+}
+
+fn format_tailscale_ui_status(
+    locale: Locale,
+    status: &bridge::AndroidTailscaleStatus,
+) -> (String, String) {
+    if status.vpn_active {
+        let text = match (&status.tailscale_ip, locale) {
+            (Some(ip), Locale::Ru) => format!("Tailscale активен · {ip}"),
+            (Some(ip), Locale::En) => format!("Tailscale active · {ip}"),
+            (None, Locale::Ru) => "Tailscale VPN активен".to_string(),
+            (None, Locale::En) => "Tailscale VPN active".to_string(),
+        };
+        (text, String::new())
+    } else if status.installed {
+        let (text, action) = match locale {
+            Locale::Ru => (
+                "Tailscale установлен, но выключен".to_string(),
+                "Включить Tailscale".to_string(),
+            ),
+            Locale::En => (
+                "Tailscale installed, VPN is off".to_string(),
+                "Connect Tailscale".to_string(),
+            ),
+        };
+        (text, action)
+    } else {
+        let (text, action) = match locale {
+            Locale::Ru => (
+                "Tailscale не установлен (для доступа вне Wi-Fi)".to_string(),
+                "Установить Tailscale".to_string(),
+            ),
+            Locale::En => (
+                "Tailscale not installed (for remote access)".to_string(),
+                "Install Tailscale".to_string(),
+            ),
+        };
+        (text, action)
+    }
+}
+
+fn tailscale_off_error_message(locale: Locale) -> &'static str {
+    match locale {
+        Locale::Ru => "Не удалось подключиться к адресу Tailscale: включите VPN в приложении Tailscale и повторите попытку.",
+        Locale::En => "Cannot reach Tailscale address: turn on VPN in the Tailscale app and retry.",
+    }
 }
 
 fn playlist_art_cache_key(id_str: &str) -> String {
@@ -9119,12 +9723,7 @@ fn resolve_playlist_playable_tracks(
 }
 
 fn upsert_playlist_summary(st: &mut RuntimeState, pl: Playlist) {
-    if let Some(existing) = st
-        .playlist_ui
-        .playlists
-        .iter_mut()
-        .find(|p| p.id == pl.id)
-    {
+    if let Some(existing) = st.playlist_ui.playlists.iter_mut().find(|p| p.id == pl.id) {
         *existing = pl.clone();
     } else {
         st.playlist_ui.playlists.insert(0, pl.clone());
@@ -9260,9 +9859,7 @@ fn build_playlist_track_item(
             .unwrap_or_else(|| strings_for(locale).playlist_unavailable_badge);
         PlaylistTrackItem {
             entry_id: SharedString::from(entry.id.to_string()),
-            track_id: SharedString::from(
-                entry.track_id.map(|u| u.to_string()).unwrap_or_default(),
-            ),
+            track_id: SharedString::from(entry.track_id.map(|u| u.to_string()).unwrap_or_default()),
             title: SharedString::from(fallback_title),
             artist: SharedString::from(entry.fallback_artist.as_deref().unwrap_or("")),
             album: SharedString::from(entry.fallback_album.as_deref().unwrap_or("")),
@@ -9346,7 +9943,8 @@ fn sync_cropper_preview_to_window(ui: &HarmoniaMobileApp, pl_ui: &PlaylistUiStat
     ) else {
         return;
     };
-    let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&resized, PREVIEW_SIZE, PREVIEW_SIZE);
+    let buf =
+        SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&resized, PREVIEW_SIZE, PREVIEW_SIZE);
     ui.set_playlist_crop_preview_image(Image::from_rgba8(buf));
 }
 
@@ -9399,16 +9997,7 @@ impl AppController {
         let Some(ui) = self.weak_app.upgrade() else {
             return;
         };
-        let (
-            locale,
-            artists,
-            albums,
-            tracks,
-            pl_ui,
-            current_track_id,
-            art_pixels,
-            art_versions,
-        ) = {
+        let (locale, artists, albums, tracks, pl_ui, current_track_id, art_pixels, art_versions) = {
             let st = self.state.lock().unwrap();
             (
                 st.locale,
@@ -9495,7 +10084,8 @@ impl AppController {
                 let mut st = self.state.lock().unwrap();
                 st.playlist_ui.playlists = playlists;
                 if let Some(pid) = selected_pid {
-                    if let Some(d) = store.resolve_playlist_detail_slices(pid, &st.tracks, &st.albums)
+                    if let Some(d) =
+                        store.resolve_playlist_detail_slices(pid, &st.tracks, &st.albums)
                     {
                         apply_playlist_detail_update(&mut st, d);
                     }
@@ -9547,7 +10137,9 @@ impl AppController {
                 invalidate_stale_playlist_artwork_cache(&mut st, &ctrl.cache, &playlists);
                 st.playlist_ui.playlists = playlists.clone();
                 for (pid, stamp) in &needed_pl_art_ids {
-                    st.playlist_ui.artwork_stamps.insert(pid.clone(), stamp.clone());
+                    st.playlist_ui
+                        .artwork_stamps
+                        .insert(pid.clone(), stamp.clone());
                 }
                 if let Some(d) = detail {
                     apply_playlist_detail_update(&mut st, d);
@@ -9790,8 +10382,9 @@ impl AppController {
                     {
                         let mut st = self.state.lock().unwrap();
                         st.playlist_ui.playlists = res.1;
-                        if let Some(d) =
-                            res.2.resolve_playlist_detail_slices(pid, &st.tracks, &st.albums)
+                        if let Some(d) = res
+                            .2
+                            .resolve_playlist_detail_slices(pid, &st.tracks, &st.albums)
                         {
                             apply_playlist_detail_update(&mut st, d);
                         }
@@ -9879,7 +10472,9 @@ impl AppController {
                     });
                 }
                 Err(SharedError::Conflict { .. }) => {
-                    let msg = ctrl.apply_playlist_conflict_refresh(&client, Some(pid)).await;
+                    let msg = ctrl
+                        .apply_playlist_conflict_refresh(&client, Some(pid))
+                        .await;
                     let c_ui = ctrl.clone_handle();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = c_ui.weak_app.upgrade() {
@@ -9938,7 +10533,9 @@ impl AppController {
                                     ui.set_playlist_crop_busy(false);
                                     match prep {
                                         Ok((_w, _h, buf)) => {
-                                            ui.set_playlist_crop_source_image(Image::from_rgba8(buf));
+                                            ui.set_playlist_crop_source_image(Image::from_rgba8(
+                                                buf,
+                                            ));
                                             ui.set_playlist_crop_has_image(true);
                                             ui.set_playlist_crop_error(SharedString::new());
                                             let st = c_ui.state.lock().unwrap();
@@ -10011,10 +10608,14 @@ pub fn apply_motion_to_mobile_window(ui: &HarmoniaMobileApp, reduced_motion: boo
 
     theme.set_reduced_motion(spec.reduced_motion);
     theme.set_dur_press(spec.press_ms as i64);
+    theme.set_dur_hover(spec.hover_ms as i64);
+    theme.set_dur_toggle(spec.toggle_ms as i64);
     theme.set_dur_state(spec.state_ms as i64);
     theme.set_dur_popover(spec.popover_ms as i64);
     theme.set_dur_dialog(spec.dialog_ms as i64);
+    theme.set_dur_card_expand(spec.card_expand_ms as i64);
     theme.set_dur_screen(spec.screen_ms as i64);
+    theme.set_dur_large_panel(spec.large_panel_ms as i64);
     theme.set_dur_player_expand(spec.player_expand_ms as i64);
     theme.set_dur_artwork(spec.artwork_ms as i64);
     theme.set_motion_slide_sm(spec.slide_sm_px);
@@ -10058,10 +10659,14 @@ pub fn apply_theme_to_mobile_window(ui: &HarmoniaMobileApp, cfg: &CustomThemeCon
         if tokens.is_light { 0x0A } else { 0x14 },
         ambient_secondary,
     ));
-    theme.set_bg_nav(to_slint_rgb(tokens.bg_sidebar));
+    theme.set_bg_nav(to_slint_rgb(tokens.nav_background));
+    theme.set_nav_background(to_slint_rgb(tokens.nav_background));
     theme.set_bg_surface(to_slint_rgb(tokens.bg_stage));
     theme.set_bg_stage(to_slint_argb(tokens.glass_surface_alpha, tokens.bg_stage));
-    theme.set_surface_card(to_slint_rgb(tokens.surface_card));
+    theme.set_titlebar_bg(to_slint_rgb(tokens.nav_background));
+    theme.set_titlebar_fg(to_slint_rgb(tokens.text_primary));
+    theme.set_surface_card(to_slint_rgb(tokens.card_background));
+    theme.set_card_background(to_slint_rgb(tokens.card_background));
     theme.set_surface_secondary(to_slint_rgb(tokens.surface_secondary));
     theme.set_surface_elevated(to_slint_rgb(tokens.surface_elevated));
     theme.set_surface_hover(to_slint_rgb(tokens.surface_hover));
@@ -10069,12 +10674,18 @@ pub fn apply_theme_to_mobile_window(ui: &HarmoniaMobileApp, cfg: &CustomThemeCon
     theme.set_player_controls(to_slint_rgb(tokens.player_controls));
     theme.set_selection_background(to_slint_rgb(tokens.selection_background));
 
-    theme.set_glass_nav_bg(to_slint_argb(tokens.glass_floating_alpha, tokens.bg_sidebar));
+    theme.set_glass_nav_bg(to_slint_argb(
+        tokens.glass_floating_alpha,
+        tokens.bg_sidebar,
+    ));
     theme.set_glass_miniplayer_bg(to_slint_argb(
         tokens.glass_floating_alpha,
         tokens.surface_card,
     ));
-    theme.set_glass_header_bg(to_slint_argb(tokens.glass_floating_alpha, tokens.bg_sidebar));
+    theme.set_glass_header_bg(to_slint_argb(
+        tokens.glass_floating_alpha,
+        tokens.bg_sidebar,
+    ));
     theme.set_glass_sheet_bg(to_slint_argb(tokens.glass_modal_alpha, tokens.bg_stage));
     theme.set_glass_dialog_bg(to_slint_argb(tokens.glass_modal_alpha, tokens.surface_card));
     theme.set_glass_scrim(to_slint_argb(tokens.scrim_alpha, tokens.scrim_color));
@@ -10094,7 +10705,10 @@ pub fn apply_theme_to_mobile_window(ui: &HarmoniaMobileApp, cfg: &CustomThemeCon
         },
         tokens.surface_card,
     ));
-    theme.set_glass_card_bg(to_slint_argb(tokens.glass_surface_alpha, tokens.surface_card));
+    theme.set_glass_card_bg(to_slint_argb(
+        tokens.glass_surface_alpha,
+        tokens.surface_card,
+    ));
     theme.set_glass_card_hover_bg(to_slint_argb(
         tokens.glass_floating_alpha,
         tokens.surface_hover,
@@ -10177,9 +10791,15 @@ pub fn apply_theme_to_mobile_window(ui: &HarmoniaMobileApp, cfg: &CustomThemeCon
         tokens.shadow_alpha_floating,
         tokens.shadow_color,
     ));
-    theme.set_shadow_modal(to_slint_argb(tokens.shadow_alpha_modal, tokens.shadow_color));
+    theme.set_shadow_modal(to_slint_argb(
+        tokens.shadow_alpha_modal,
+        tokens.shadow_color,
+    ));
 
     theme.set_accent_primary(to_slint_rgb(tokens.accent_primary));
+    theme.set_accent_secondary(to_slint_rgb(tokens.accent_secondary));
+    theme.set_button_bg(to_slint_rgb(tokens.button_bg));
+    theme.set_button_fg(to_slint_rgb(tokens.button_fg));
     theme.set_accent_active(to_slint_rgb(tokens.accent_bright));
     theme.set_accent_bright(to_slint_rgb(accent_hi));
     theme.set_accent_pressed(to_slint_rgb(tokens.accent_deep));
@@ -10227,6 +10847,7 @@ pub fn apply_theme_to_mobile_window(ui: &HarmoniaMobileApp, cfg: &CustomThemeCon
 fn sync_theme_props_to_window(
     ui: &HarmoniaMobileApp,
     theme_state: &ThemeUiState,
+    locale: Locale,
     os_reduced_motion: bool,
     sync_hex: bool,
     sync_rgb: bool,
@@ -10241,11 +10862,13 @@ fn sync_theme_props_to_window(
         ed.prefs.reduced_motion_override,
     )));
 
-    let active_rgb = ed.active_color();
+    let active_rgb = ed.active_slot_color();
     let (h, sat, val) = rgb_to_hsv(active_rgb);
+    let (hsl_h, hsl_s, hsl_l) = rgb_to_hsl(active_rgb);
     let pure_hue = hsv_to_rgb(h, 1.0, 1.0);
 
     ui.set_theme_target(SharedString::from(ed.target.as_str()));
+    ui.set_theme_active_slot_id(SharedString::from(ed.active_slot.as_str()));
     ui.set_theme_picker_h(h);
     ui.set_theme_picker_s(sat);
     ui.set_theme_picker_v(val);
@@ -10261,6 +10884,73 @@ fn sync_theme_props_to_window(
         ui.set_theme_rgb_r(SharedString::from(active_rgb.r.to_string().as_str()));
         ui.set_theme_rgb_g(SharedString::from(active_rgb.g.to_string().as_str()));
         ui.set_theme_rgb_b(SharedString::from(active_rgb.b.to_string().as_str()));
+        ui.set_theme_hsl_h(SharedString::from(hsl_h.round().to_string().as_str()));
+        ui.set_theme_hsl_s(SharedString::from(
+            (hsl_s * 100.0).round().to_string().as_str(),
+        ));
+        ui.set_theme_hsl_l(SharedString::from(
+            (hsl_l * 100.0).round().to_string().as_str(),
+        ));
+    }
+
+    let tokens = derive_theme_tokens(&ed.preview);
+    let slots: Vec<ThemeColorSlotItem> = ThemeColorSlot::ALL
+        .iter()
+        .map(|&slot| {
+            let swatch = ed
+                .preview
+                .overrides
+                .get(slot)
+                .unwrap_or_else(|| match slot {
+                    ThemeColorSlot::BgMain => tokens.bg_main,
+                    ThemeColorSlot::BgSecondary => tokens.bg_secondary,
+                    ThemeColorSlot::SurfacePrimary => tokens.surface_card,
+                    ThemeColorSlot::SurfaceSecondary => tokens.surface_secondary,
+                    ThemeColorSlot::SurfaceElevated => tokens.surface_elevated,
+                    ThemeColorSlot::TextPrimary => tokens.text_primary,
+                    ThemeColorSlot::TextSecondary => tokens.text_secondary,
+                    ThemeColorSlot::TextMuted => tokens.text_muted,
+                    ThemeColorSlot::AccentPrimary => tokens.accent_primary,
+                    ThemeColorSlot::AccentSecondary => tokens.accent_secondary,
+                    ThemeColorSlot::ButtonBg => tokens.button_bg,
+                    ThemeColorSlot::ButtonFg => tokens.button_fg,
+                    ThemeColorSlot::IconPrimary => tokens.icon_primary,
+                    ThemeColorSlot::IconSecondary => tokens.icon_secondary,
+                    ThemeColorSlot::Border => tokens.border_base,
+                    ThemeColorSlot::Divider => tokens.divider,
+                    ThemeColorSlot::PlayerBackground => tokens.player_background,
+                    ThemeColorSlot::PlayerControls => tokens.player_controls,
+                    ThemeColorSlot::SelectionHover => tokens.selection_background,
+                    ThemeColorSlot::NavBackground => tokens.nav_background,
+                    ThemeColorSlot::CardBackground => tokens.card_background,
+                });
+            ThemeColorSlotItem {
+                id: SharedString::from(slot.as_str()),
+                label: SharedString::from(format_theme_slot_label(locale, slot)),
+                swatch: to_slint_rgb(swatch),
+                has_override: ed.preview.overrides.get(slot).is_some(),
+                is_active: slot == ed.active_slot,
+            }
+        })
+        .collect();
+    ui.set_theme_color_slots(ModelRc::new(VecModel::from(slots)));
+
+    let report = ed.contrast_report();
+    ui.set_theme_contrast_summary(SharedString::from(format_contrast_summary(locale, &report)));
+    if ed.preview.allow_low_contrast || !report.has_issues() {
+        ui.set_theme_contrast_warning(SharedString::default());
+        ui.set_theme_contrast_has_suggestion(false);
+    } else if let Some(issue) = report
+        .issues
+        .iter()
+        .find(|i| i.slot == ed.active_slot)
+        .or_else(|| report.issues.first())
+    {
+        ui.set_theme_contrast_warning(SharedString::from(format_contrast_warning(locale, issue)));
+        ui.set_theme_contrast_has_suggestion(true);
+    } else {
+        ui.set_theme_contrast_warning(SharedString::default());
+        ui.set_theme_contrast_has_suggestion(false);
     }
 
     let palettes: Vec<ThemePaletteItem> = ed
@@ -10379,6 +11069,7 @@ mod qr_event_tests {
             #[cfg(not(feature = "lite"))]
             selected_download_ids: HashSet::new(),
             storage_status_note: String::new(),
+            tailscale_status: bridge::AndroidTailscaleStatus::default(),
         }
     }
 
@@ -10389,6 +11080,7 @@ mod qr_event_tests {
             pairing_id: "019d8f34-1234-7abc-8000-abcdef012345".into(),
             pairing_code: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
             expires_at: "2099-01-01T00:00:00Z".into(),
+            endpoints: Vec::new(),
         };
         encode_pairing_qr_uri(&payload).unwrap()
     }
@@ -10667,30 +11359,31 @@ mod qr_event_tests {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let mk_track = |id: uuid::Uuid,
-                        title: &str,
-                        album_id: uuid::Uuid,
-                        num: i32,
-                        artist_ids: Vec<uuid::Uuid>,
-                        artist_credits: Vec<harmonia_shared::ArtistCredit>| Track {
-            id,
-            title: title.into(),
-            duration_ms: 180_000,
-            track_number: num,
-            disc_number: 1,
-            album_id,
-            file_path: format!("/music/{title}.flac"),
-            file_format: "flac".into(),
-            file_size: 4096,
-            bitrate: None,
-            sample_rate: Some(44_100),
-            channels: Some(2),
-            created_at: now.clone(),
-            updated_at: now.clone(),
-            artist_ids,
-            artist_credits,
-            is_available: true,
-        };
+        let mk_track =
+            |id: uuid::Uuid,
+             title: &str,
+             album_id: uuid::Uuid,
+             num: i32,
+             artist_ids: Vec<uuid::Uuid>,
+             artist_credits: Vec<harmonia_shared::ArtistCredit>| Track {
+                id,
+                title: title.into(),
+                duration_ms: 180_000,
+                track_number: num,
+                disc_number: 1,
+                album_id,
+                file_path: format!("/music/{title}.flac"),
+                file_format: "flac".into(),
+                file_size: 4096,
+                bitrate: None,
+                sample_rate: Some(44_100),
+                channels: Some(2),
+                created_at: now.clone(),
+                updated_at: now.clone(),
+                artist_ids,
+                artist_credits,
+                is_available: true,
+            };
 
         let artists = vec![
             mk_artist(art_a_id, "Artist A"),
@@ -10826,9 +11519,9 @@ mod qr_event_tests {
         assert_eq!(sel_b.stats_label.as_str(), "0 albums · 2 tracks");
         assert!(b_albs.is_empty());
         assert_eq!(b_add_tracks.len(), 2);
-        assert!(b_add_tracks
-            .iter()
-            .any(|t| t.title.as_str() == "Collab Track" && t.artist.as_str() == "Artist A, Artist B"));
+        assert!(b_add_tracks.iter().any(
+            |t| t.title.as_str() == "Collab Track" && t.artist.as_str() == "Artist A, Artist B"
+        ));
         assert!(b_add_tracks
             .iter()
             .any(|t| t.title.as_str() == "Guest Spot" && t.artist.as_str() == "Artist B"));
@@ -10858,11 +11551,15 @@ mod qr_event_tests {
         assert_eq!(theme.get_material_mode().as_str(), "glass");
         assert!(theme.get_blur_enabled());
         assert!(!theme.get_reduced_motion());
-        assert_eq!(theme.get_dur_press(), 120);
+        assert_eq!(theme.get_dur_press(), 110);
+        assert_eq!(theme.get_dur_hover(), 125);
+        assert_eq!(theme.get_dur_toggle(), 150);
         assert_eq!(theme.get_dur_state(), 160);
         assert_eq!(theme.get_dur_popover(), 190);
         assert_eq!(theme.get_dur_dialog(), 210);
+        assert_eq!(theme.get_dur_card_expand(), 220);
         assert_eq!(theme.get_dur_screen(), 240);
+        assert_eq!(theme.get_dur_large_panel(), 260);
         assert_eq!(theme.get_dur_player_expand(), 280);
         assert_eq!(theme.get_dur_artwork(), 290);
         assert_eq!(theme.get_motion_slide_sm(), 8.0);
@@ -10876,8 +11573,9 @@ mod qr_event_tests {
             .filter_map(|i| palettes.row_data(i).map(|p| p.id.to_string()))
             .collect();
         assert!(ids.contains(&"default".to_string()));
+        assert!(ids.contains(&"soft_white".to_string()));
+        assert!(ids.contains(&"pearl".to_string()));
         assert!(ids.contains(&"pure_white".to_string()));
-        assert!(ids.contains(&"soft_light".to_string()));
         assert!(ids.contains(&"light_glass".to_string()));
         let pure_item = (0..palettes.row_count())
             .filter_map(|i| palettes.row_data(i))
@@ -10888,17 +11586,22 @@ mod qr_event_tests {
         assert_eq!(pure_item.surface_color.to_argb_u8().red, 0xFF);
         assert!(pure_item.text_color.to_argb_u8().red < 0x30);
 
-        // 3. Switch to Light mode -> Pure White Crisp (disables blur, dark hairline border)
+        // 3. Switch to Light mode -> Soft White (Recommended default light preset)
         ui.invoke_appearance_mode_selected(SharedString::from("light"));
         assert_eq!(ui.get_appearance_mode().as_str(), "light");
+        assert!(theme.get_is_light());
+        assert_eq!(theme.get_material_mode().as_str(), "soft");
+        assert!(theme.get_blur_enabled());
+        assert_ne!(theme.get_status_success().to_argb_u8().green, 0xFF);
+
+        // 4. Select Pure White Crisp, legacy soft_light (migrated), and Light Glass presets
+        ui.invoke_theme_select_palette(SharedString::from("pure_white"));
         assert!(theme.get_is_light());
         assert_eq!(theme.get_material_mode().as_str(), "crisp");
         assert!(!theme.get_blur_enabled());
         assert_eq!(theme.get_border_standard().to_argb_u8().red, 0x11);
         assert!(theme.get_border_standard().to_argb_u8().alpha > 0);
-        assert_ne!(theme.get_status_success().to_argb_u8().green, 0xFF);
 
-        // 4. Select Soft Light and Light Glass presets
         ui.invoke_theme_select_palette(SharedString::from("soft_light"));
         assert!(theme.get_is_light());
         assert_eq!(theme.get_material_mode().as_str(), "soft");
@@ -10925,7 +11628,7 @@ mod qr_event_tests {
         ctrl.set_system_appearance(true, false);
         assert!(!theme.get_is_light());
         assert!(!theme.get_reduced_motion());
-        assert_eq!(theme.get_dur_press(), 120);
+        assert_eq!(theme.get_dur_press(), 110);
         assert_eq!(theme.get_motion_slide_md(), 16.0);
 
         // 6. Explicit reduced-motion overrides ("on" / "off" / "system")
@@ -10941,10 +11644,19 @@ mod qr_event_tests {
         // 7. Localized RU/EN appearance & motion strings
         ui.invoke_locale_selected(SharedString::from("ru"));
         let strings = ui.global::<HarmoniaStrings>();
-        assert_eq!(strings.get_appearance_section_title().as_str(), "Оформление");
-        assert_eq!(strings.get_motion_reduced_label().as_str(), "Уменьшение движения");
+        assert_eq!(
+            strings.get_appearance_section_title().as_str(),
+            "Оформление"
+        );
+        assert_eq!(
+            strings.get_motion_reduced_label().as_str(),
+            "Уменьшение движения"
+        );
         ui.invoke_locale_selected(SharedString::from("en"));
-        assert_eq!(strings.get_appearance_section_title().as_str(), "Appearance");
+        assert_eq!(
+            strings.get_appearance_section_title().as_str(),
+            "Appearance"
+        );
         assert_eq!(strings.get_motion_reduced_label().as_str(), "Reduce Motion");
 
         drop(ui);

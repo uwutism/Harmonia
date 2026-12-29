@@ -15,6 +15,9 @@ component PairingPanelBody inherits VerticalLayout {
     in property <string> pairing-status;
     in-out property <string> pairing-server-url;
     in property <string> pairing-qr-warning;
+    in property <bool> tailscale-connected: false;
+    in property <string> tailscale-status-text: "";
+    in property <string> tailscale-address: "";
     in property <string> approval-device-id;
     in property <string> approval-capability;
     in property <string> approval-countdown;
@@ -89,6 +92,25 @@ component PairingPanelBody inherits VerticalLayout {
                 if root.connected { root.start-pairing(); }
             }
             cleared => { root.pairing-url-edited(""); }
+        }
+        if root.tailscale-connected || root.tailscale-status-text != "": HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                background: root.tailscale-connected ? HarmoniaTheme.status-success : HarmoniaTheme.text-muted;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: HarmoniaStrings.tailscale_title + ": " + (root.tailscale-connected && root.tailscale-address != "" ? root.tailscale-address : root.tailscale-status-text);
+                font-size: HarmoniaTheme.font-micro;
+                color: root.tailscale-connected ? HarmoniaTheme.accent-bright : HarmoniaTheme.text-muted;
+                overflow: elide;
+                vertical-alignment: center;
+            }
         }
     }
 
@@ -591,6 +613,9 @@ export component DevicesView inherits Rectangle {
     in property <string> pairing-status: "";
     in-out property <string> pairing-server-url: "";
     in property <string> pairing-qr-warning: "";
+    in property <bool> tailscale-connected: false;
+    in property <string> tailscale-status-text: "";
+    in property <string> tailscale-address: "";
     in property <string> approval-device-id: "";
     in property <string> approval-capability: "";
     in property <string> approval-countdown: "";
@@ -664,6 +689,9 @@ export component DevicesView inherits Rectangle {
                         pairing-status: root.pairing-status;
                         pairing-server-url <=> root.pairing-server-url;
                         pairing-qr-warning: root.pairing-qr-warning;
+                        tailscale-connected: root.tailscale-connected;
+                        tailscale-status-text: root.tailscale-status-text;
+                        tailscale-address: root.tailscale-address;
                         approval-device-id: root.approval-device-id;
                         approval-capability: root.approval-capability;
                         approval-countdown: root.approval-countdown;
@@ -713,6 +741,9 @@ export component DevicesView inherits Rectangle {
                         pairing-status: root.pairing-status;
                         pairing-server-url <=> root.pairing-server-url;
                         pairing-qr-warning: root.pairing-qr-warning;
+                        tailscale-connected: root.tailscale-connected;
+                        tailscale-status-text: root.tailscale-status-text;
+                        tailscale-address: root.tailscale-address;
                         approval-device-id: root.approval-device-id;
                         approval-capability: root.approval-capability;
                         approval-countdown: root.approval-countdown;

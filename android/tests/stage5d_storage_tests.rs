@@ -49,7 +49,10 @@ fn sample_track(id: &str) -> PlayableTrack {
 
 fn deterministic_payload(len: usize, seed: u8) -> Vec<u8> {
     (0..len)
-        .map(|i| seed.wrapping_add((i % 251) as u8).wrapping_add((i / 256) as u8))
+        .map(|i| {
+            seed.wrapping_add((i % 251) as u8)
+                .wrapping_add((i / 256) as u8)
+        })
         .collect()
 }
 
@@ -96,7 +99,10 @@ async fn wait_for_downloaded(mgr: &DownloadManager, track_id: &str) {
                 return;
             }
             if matches!(rec.state, DownloadState::Failed | DownloadState::Cancelled) {
-                panic!("download {track_id} ended in {:?}: {:?}", rec.state, rec.error_message);
+                panic!(
+                    "download {track_id} ended in {:?}: {:?}",
+                    rec.state, rec.error_message
+                );
             }
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -445,15 +451,26 @@ fn reconcile_cleans_orphans_strictly_inside_managed_dirs() {
     fs::remove_file(&dl_path).unwrap();
 
     // Plant orphaned files in downloads/files and downloads/tmp
-    fs::write(app_data.join("downloads").join("files").join("orphan.flac"), vec![1u8; 1024]).unwrap();
-    fs::write(app_data.join("downloads").join("tmp").join("orphan.part"), vec![2u8; 512]).unwrap();
+    fs::write(
+        app_data.join("downloads").join("files").join("orphan.flac"),
+        vec![1u8; 1024],
+    )
+    .unwrap();
+    fs::write(
+        app_data.join("downloads").join("tmp").join("orphan.part"),
+        vec![2u8; 512],
+    )
+    .unwrap();
 
     let dl_report = mgr.reconcile();
     assert_eq!(dl_report.stale_records_marked, 1);
     assert_eq!(dl_report.orphaned_files_removed, 2);
     assert_eq!(dl_report.orphaned_bytes_reclaimed, 1536);
     assert!(mgr.resolved_file_path("t5d-rec-1").is_none());
-    assert_eq!(mgr.get_record("t5d-rec-1").unwrap().state, DownloadState::Failed);
+    assert_eq!(
+        mgr.get_record("t5d-rec-1").unwrap().state,
+        DownloadState::Failed
+    );
 
     // StreamCache reconcile: plant an orphaned dir in stream_cache/blocks
     let sc = StreamCache::open(&sc_dir).unwrap();

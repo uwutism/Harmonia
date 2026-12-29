@@ -369,3 +369,35 @@ pub struct DiscoveredServer {
     pub endpoints: Vec<String>,
     pub pairing_v3: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EndpointKind {
+    Lan,
+    TailscaleDns,
+    TailscaleIp,
+    Loopback,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NetworkEndpoint {
+    pub url: String,
+    pub kind: EndpointKind,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NetworkEndpointsResponse {
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default)]
+    pub server_name: String,
+    #[serde(default)]
+    pub endpoints: Vec<NetworkEndpoint>,
+    #[serde(default)]
+    pub tailscale_connected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_ip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magic_dns: Option<String>,
+}

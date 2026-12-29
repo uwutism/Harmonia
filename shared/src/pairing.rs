@@ -20,6 +20,8 @@ pub struct PairingPayload {
     pub pairing_id: String,
     pub pairing_code: String,
     pub expires_at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub endpoints: Vec<String>,
 }
 
 /// Errors produced when encoding or decoding a `harmonia://pair` QR payload URI.
@@ -234,6 +236,11 @@ mod qr_uri_tests {
             pairing_id: "019d8f34-1234-7abc-8000-abcdef012345".into(),
             pairing_code: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
             expires_at: "2026-11-26T15:00:00Z".into(),
+            endpoints: vec![
+                "http://192.168.1.50:8083".into(),
+                "http://uwupc.tail738802.ts.net:8083".into(),
+                "http://100.78.60.25:8083".into(),
+            ],
         }
     }
 
@@ -330,6 +337,28 @@ mod qr_uri_tests {
         let extracted = extract_pairing_payload_json(&format!("  {raw_json}\n")).unwrap();
         let parsed: PairingPayload = serde_json::from_str(&extracted).unwrap();
         assert_eq!(parsed, payload);
+    }
+
+    #[test]
+    fn pairing_payload_endpoints_backward_compat_and_roundtrip() {
+        let legacy_json = r#"{
+            "version": 2,
+            "server_url": "http://100.78.60.25:8083",
+            "pairing_id": "pid-1",
+            "pairing_code": "code-1",
+            "expires_at": "2026-11-26T15:00:00Z"
+        }"#;
+        let legacy: PairingPayload = serde_json::from_str(legacy_json).unwrap();
+        assert!(legacy.endpoints.is_empty());
+        let reserialized = serde_json::to_value(&legacy).unwrap();
+        assert!(reserialized.get("endpoints").is_none());
+
+        let with_eps = sample_payload();
+        let uri = encode_pairing_qr_uri(&with_eps).unwrap();
+        let extracted = extract_pairing_payload_json(&uri).unwrap();
+        let roundtripped: PairingPayload = serde_json::from_str(&extracted).unwrap();
+        assert_eq!(roundtripped, with_eps);
+        assert_eq!(roundtripped.endpoints.len(), 3);
     }
 
     #[test]

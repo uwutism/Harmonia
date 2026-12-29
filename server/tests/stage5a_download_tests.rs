@@ -4,7 +4,9 @@ use std::sync::Arc;
 use axum::body::{to_bytes, Body};
 use axum::extract::Extension;
 use axum::http::{Request, StatusCode};
-use harmonia::audio::transcode::{probe_ffmpeg_mp3_available, DownloadCapabilities, DownloadProbeOverride};
+use harmonia::audio::transcode::{
+    probe_ffmpeg_mp3_available, DownloadCapabilities, DownloadProbeOverride,
+};
 use harmonia::config::Config;
 use harmonia::crypto;
 use harmonia::database;
@@ -119,12 +121,8 @@ async fn auth_and_device_token_enforcement() {
     let (status, _, _) = send_req(&app, "/api/v1/downloads/capabilities", &[]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let (status, _, _) = send_req(
-        &app,
-        &format!("/api/v1/tracks/{}/download", track_id),
-        &[],
-    )
-    .await;
+    let (status, _, _) =
+        send_req(&app, &format!("/api/v1/tracks/{}/download", track_id), &[]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Paired device token -> allowed on both GET routes
@@ -191,7 +189,10 @@ async fn capabilities_reflect_probe_override_and_real_ffmpeg() {
     let caps: DownloadCapabilities = serde_json::from_slice(&body).unwrap();
     assert!(caps.ffmpeg_available);
     let ids: Vec<&str> = caps.profiles.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, vec!["original", "mp3_320", "mp3_256", "mp3_192", "mp3_128"]);
+    assert_eq!(
+        ids,
+        vec!["original", "mp3_320", "mp3_256", "mp3_192", "mp3_128"]
+    );
 
     // Real probe on this machine
     assert!(
@@ -227,7 +228,11 @@ async fn original_download_range_resume_and_error_cases() {
         .unwrap();
     assert!(cd.starts_with("attachment; filename=\""));
     assert!(cd.ends_with(".wav\""));
-    let etag = hdrs.get("ETag").and_then(|v| v.to_str().ok()).unwrap().to_string();
+    let etag = hdrs
+        .get("ETag")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
     assert!(etag.contains("-original-"));
 
     // Partial Range resume (0-999 then 1000-)
@@ -313,8 +318,7 @@ async fn mp3_transcode_cache_range_resume_and_coalescing() {
     let auth = format!("Bearer {}", OPERATOR_TOKEN);
 
     let url_192 = format!("/api/v1/tracks/{}/download?quality=mp3_192", track_id);
-    let (status, hdrs, mp3_bytes) =
-        send_req(&app, &url_192, &[("Authorization", &auth)]).await;
+    let (status, hdrs, mp3_bytes) = send_req(&app, &url_192, &[("Authorization", &auth)]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         hdrs.get("Content-Type").and_then(|v| v.to_str().ok()),
@@ -325,7 +329,11 @@ async fn mp3_transcode_cache_range_resume_and_coalescing() {
         .and_then(|v| v.to_str().ok())
         .unwrap();
     assert!(cd.ends_with(".mp3\""));
-    let etag = hdrs.get("ETag").and_then(|v| v.to_str().ok()).unwrap().to_string();
+    let etag = hdrs
+        .get("ETag")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
     assert!(etag.contains("-mp3_192-"));
     assert!(mp3_bytes.len() > 100);
     // Valid MP3 starts with ID3 header or MPEG frame sync

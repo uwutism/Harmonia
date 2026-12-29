@@ -705,7 +705,8 @@ pub async fn list_track_artists(
     pool: &SqlitePool,
     track_id: &Uuid,
 ) -> Result<Vec<ArtistRow>, sqlx::Error> {
-    let cols_prefixed = "a.id, a.name, a.sort_name, a.biography, a.image_path, a.created_at, a.updated_at";
+    let cols_prefixed =
+        "a.id, a.name, a.sort_name, a.biography, a.image_path, a.created_at, a.updated_at";
     let rows = sqlx::query_as::<_, ArtistRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {cols_prefixed} FROM track_artists ta JOIN artists a ON a.id = ta.artist_id \
          WHERE ta.track_id = ? ORDER BY ta.position ASC, a.name ASC"
@@ -1208,8 +1209,9 @@ pub async fn apply_scan_batch(
     }
 
     for chunk in artist_links.chunks(400) {
-        let mut qb: QueryBuilder<Sqlite> =
-            QueryBuilder::new("INSERT OR IGNORE INTO track_artists (track_id, artist_id, position) ");
+        let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+            "INSERT OR IGNORE INTO track_artists (track_id, artist_id, position) ",
+        );
         qb.push_values(chunk, |mut b, (tid, aid, pos)| {
             b.push_bind(tid).push_bind(aid).push_bind(*pos);
         });
@@ -1381,9 +1383,8 @@ pub async fn reconcile_deleted_tracks(
         }
         q_tg.execute(&mut *tx).await?;
 
-        let del_tr = sqlx::AssertSqlSafe(format!(
-            "DELETE FROM tracks WHERE id IN ({placeholders})"
-        ));
+        let del_tr =
+            sqlx::AssertSqlSafe(format!("DELETE FROM tracks WHERE id IN ({placeholders})"));
         let mut q_tr = sqlx::query(del_tr);
         for id in chunk {
             q_tr = q_tr.bind(id);
@@ -1448,11 +1449,13 @@ pub async fn backfill_track_fingerprint(
     track_id: &Hyphenated,
     fingerprint: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE tracks SET content_fingerprint = ? WHERE id = ? AND content_fingerprint IS NULL")
-        .bind(fingerprint)
-        .bind(track_id.to_string())
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE tracks SET content_fingerprint = ? WHERE id = ? AND content_fingerprint IS NULL",
+    )
+    .bind(fingerprint)
+    .bind(track_id.to_string())
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -1476,9 +1479,7 @@ impl<'r> sqlx::FromRow<'r, sqlx::sqlite::SqliteRow> for PlaylistRow {
     fn from_row(row: &'r sqlx::sqlite::SqliteRow) -> Result<Self, sqlx::Error> {
         let id: Hyphenated = row.try_get("id")?;
         let raw_art: Option<String> = row.try_get("artwork_path")?;
-        let has_artwork = raw_art
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty());
+        let has_artwork = raw_art.as_deref().is_some_and(|s| !s.trim().is_empty());
         let artwork_path = has_artwork.then(|| format!("/api/v1/playlists/{}/artwork", id));
         Ok(Self {
             id,
@@ -1488,7 +1489,9 @@ impl<'r> sqlx::FromRow<'r, sqlx::sqlite::SqliteRow> for PlaylistRow {
             revision: row.try_get::<i64, _>("revision").unwrap_or(1),
             track_count: row.try_get::<i64, _>("track_count").unwrap_or(0),
             has_artwork,
-            artwork_updated_at: row.try_get::<Option<String>, _>("artwork_updated_at").unwrap_or(None),
+            artwork_updated_at: row
+                .try_get::<Option<String>, _>("artwork_updated_at")
+                .unwrap_or(None),
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         })
@@ -1584,10 +1587,11 @@ pub async fn get_playlist_artwork_key(
     pool: &SqlitePool,
     playlist_id: &Uuid,
 ) -> Result<Option<String>, sqlx::Error> {
-    let exists: Option<(Option<String>,)> = sqlx::query_as("SELECT artwork_path FROM playlists WHERE id = ?")
-        .bind(playlist_id.hyphenated().to_string())
-        .fetch_optional(pool)
-        .await?;
+    let exists: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT artwork_path FROM playlists WHERE id = ?")
+            .bind(playlist_id.hyphenated().to_string())
+            .fetch_optional(pool)
+            .await?;
     Ok(exists.and_then(|(p,)| p).filter(|s| !s.trim().is_empty()))
 }
 
@@ -1715,11 +1719,12 @@ pub async fn set_playlist_artwork(
     let ts = now();
     let mut tx = pool.begin().await?;
     let _ = check_playlist_revision_tx(&mut tx, &pid, expected_revision).await?;
-    let prev: Option<String> = sqlx::query_scalar("SELECT artwork_path FROM playlists WHERE id = ?")
-        .bind(&pid)
-        .fetch_optional(&mut *tx)
-        .await?
-        .flatten();
+    let prev: Option<String> =
+        sqlx::query_scalar("SELECT artwork_path FROM playlists WHERE id = ?")
+            .bind(&pid)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
     sqlx::query(
         "UPDATE playlists SET artwork_path = ?, artwork_updated_at = ?, \
          revision = revision + 1, updated_at = ? WHERE id = ?",
@@ -1866,7 +1871,9 @@ pub async fn remove_playlist_track(
         .execute(&mut *tx)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(PlaylistMutationError::NotFound("playlist track entry not found"));
+        return Err(PlaylistMutationError::NotFound(
+            "playlist track entry not found",
+        ));
     }
 
     let remaining_ids: Vec<String> = sqlx::query_scalar(
@@ -2025,13 +2032,15 @@ fn sql_fold(expr: &str) -> String {
 pub const SERVER_META_CONFIGURED_MUSIC_DIR: &str = "configured_music_dir";
 pub const SERVER_META_INDEXED_MUSIC_DIR: &str = "indexed_music_dir";
 
-pub async fn get_server_metadata(pool: &SqlitePool, key: &str) -> Result<Option<String>, sqlx::Error> {
-    let val = sqlx::query_scalar::<_, String>(
-        "SELECT value FROM server_metadata WHERE key = ? LIMIT 1",
-    )
-    .bind(key)
-    .fetch_optional(pool)
-    .await?;
+pub async fn get_server_metadata(
+    pool: &SqlitePool,
+    key: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let val =
+        sqlx::query_scalar::<_, String>("SELECT value FROM server_metadata WHERE key = ? LIMIT 1")
+            .bind(key)
+            .fetch_optional(pool)
+            .await?;
     Ok(val.filter(|s| !s.trim().is_empty()))
 }
 
@@ -2146,13 +2155,15 @@ async fn find_or_create_album_in_tx(
     if let Some(row) = existing {
         if row.year != year {
             let rel = year.map(|y| y.to_string());
-            sqlx::query("UPDATE albums SET year = ?, release_date = ?, updated_at = ? WHERE id = ?")
-                .bind(year)
-                .bind(rel)
-                .bind(ts)
-                .bind(row.id.to_string())
-                .execute(&mut *conn)
-                .await?;
+            sqlx::query(
+                "UPDATE albums SET year = ?, release_date = ?, updated_at = ? WHERE id = ?",
+            )
+            .bind(year)
+            .bind(rel)
+            .bind(ts)
+            .bind(row.id.to_string())
+            .execute(&mut *conn)
+            .await?;
         }
         return sqlx::query_as::<_, AlbumRow>(by_id("albums", ALBUM_COLS))
             .bind(row.id)
@@ -2251,7 +2262,8 @@ pub async fn update_track_metadata_full(
         .fetch_one(&mut *tx)
         .await?;
 
-    let cols_prefixed = "a.id, a.name, a.sort_name, a.biography, a.image_path, a.created_at, a.updated_at";
+    let cols_prefixed =
+        "a.id, a.name, a.sort_name, a.biography, a.image_path, a.created_at, a.updated_at";
     let old_artists = sqlx::query_as::<_, ArtistRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {cols_prefixed} FROM track_artists ta JOIN artists a ON a.id = ta.artist_id \
          WHERE ta.track_id = ? ORDER BY ta.position ASC, a.name ASC"
@@ -2395,7 +2407,9 @@ pub async fn update_track_metadata_full(
 
     tx.commit().await?;
 
-    let mut updated_row = get_track(pool, track_id).await?.ok_or(sqlx::Error::RowNotFound)?;
+    let mut updated_row = get_track(pool, track_id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
     updated_row.artist_ids = resolved_artists.iter().map(|a| a.id).collect();
     Ok(TrackMetadataDbResult {
         track: updated_row,

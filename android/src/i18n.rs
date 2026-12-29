@@ -2,7 +2,8 @@ use harmonia_shared::i18n::{
     find_supported_language, resolve_language_code, resolve_translation_with_fallback,
 };
 use harmonia_shared::theme::{
-    default_harmonia_theme, validate_theme_config, ThemePreferences, ThemeValidationError,
+    default_harmonia_theme, migrate_preset_id, validate_theme_config, ContrastIssue,
+    ContrastReport, ThemeColorSlot, ThemePreferences, ThemeValidationError,
 };
 use std::path::{Path, PathBuf};
 
@@ -108,6 +109,10 @@ pub fn load_preferences(path: Option<&Path>) -> AppPreferences {
         return AppPreferences::default();
     };
     let mut prefs: AppPreferences = serde_json::from_str(&raw).unwrap_or_default();
+    let migrated_id = migrate_preset_id(&prefs.theme.active.id);
+    if migrated_id != prefs.theme.active.id {
+        prefs.theme.active.id = migrated_id.to_string();
+    }
     if validate_theme_config(&prefs.theme.active).is_err() {
         prefs.theme.active = default_harmonia_theme();
     }
@@ -132,18 +137,110 @@ pub fn format_theme_validation_error(locale: Locale, err: &ThemeValidationError)
         (Locale::En, ThemeValidationError::InvalidRgbChannel) => {
             "RGB channels must be whole integers between 0 and 255."
         }
+        (Locale::Ru, ThemeValidationError::InvalidHslChannel) => {
+            "HSL: оттенок 0–360, насыщенность и светлота 0–100%."
+        }
+        (Locale::En, ThemeValidationError::InvalidHslChannel) => {
+            "HSL values must be Hue 0–360 and S/L 0–100%."
+        }
         (Locale::Ru, ThemeValidationError::BackgroundTooBright) => {
-            "Слишком светлый фон: сохраняйте тёмную основу для читаемости текста."
+            "Светлый фон поддерживается — при необходимости подстройте контраст текста."
         }
         (Locale::En, ThemeValidationError::BackgroundTooBright) => {
-            "Background is too bright; keep a dark graphite base for text readability."
+            "Light backgrounds are supported — adjust text contrast if needed."
         }
         (Locale::Ru, ThemeValidationError::InsufficientContrast) => {
-            "Выбранный цвет не обеспечивает достаточный контраст."
+            "Низкий контраст: вы можете применить подсказку или оставить свои цвета."
         }
         (Locale::En, ThemeValidationError::InsufficientContrast) => {
-            "Selected color does not provide sufficient contrast."
+            "Low contrast: you can apply the suggestion or keep your colors."
         }
+    }
+}
+
+pub fn format_theme_slot_label(locale: Locale, slot: ThemeColorSlot) -> &'static str {
+    match (locale, slot) {
+        (Locale::Ru, ThemeColorSlot::BgMain) => "Фон",
+        (Locale::En, ThemeColorSlot::BgMain) => "Background",
+        (Locale::Ru, ThemeColorSlot::BgSecondary) => "Фон 2",
+        (Locale::En, ThemeColorSlot::BgSecondary) => "Secondary BG",
+        (Locale::Ru, ThemeColorSlot::SurfacePrimary) => "Поверхность",
+        (Locale::En, ThemeColorSlot::SurfacePrimary) => "Surface",
+        (Locale::Ru, ThemeColorSlot::SurfaceSecondary) => "Поверхность 2",
+        (Locale::En, ThemeColorSlot::SurfaceSecondary) => "Surface 2",
+        (Locale::Ru, ThemeColorSlot::SurfaceElevated) => "Приподнятая",
+        (Locale::En, ThemeColorSlot::SurfaceElevated) => "Elevated",
+        (Locale::Ru, ThemeColorSlot::TextPrimary) => "Текст",
+        (Locale::En, ThemeColorSlot::TextPrimary) => "Text",
+        (Locale::Ru, ThemeColorSlot::TextSecondary) => "Подпись",
+        (Locale::En, ThemeColorSlot::TextSecondary) => "Secondary Text",
+        (Locale::Ru, ThemeColorSlot::TextMuted) => "Приглушённый",
+        (Locale::En, ThemeColorSlot::TextMuted) => "Muted Text",
+        (Locale::Ru, ThemeColorSlot::AccentPrimary) => "Акцент",
+        (Locale::En, ThemeColorSlot::AccentPrimary) => "Accent",
+        (Locale::Ru, ThemeColorSlot::AccentSecondary) => "Акцент 2",
+        (Locale::En, ThemeColorSlot::AccentSecondary) => "Accent 2",
+        (Locale::Ru, ThemeColorSlot::ButtonBg) => "Кнопка",
+        (Locale::En, ThemeColorSlot::ButtonBg) => "Button BG",
+        (Locale::Ru, ThemeColorSlot::ButtonFg) => "Текст кнопки",
+        (Locale::En, ThemeColorSlot::ButtonFg) => "Button Text",
+        (Locale::Ru, ThemeColorSlot::IconPrimary) => "Иконки",
+        (Locale::En, ThemeColorSlot::IconPrimary) => "Icons",
+        (Locale::Ru, ThemeColorSlot::IconSecondary) => "Иконки 2",
+        (Locale::En, ThemeColorSlot::IconSecondary) => "Icons 2",
+        (Locale::Ru, ThemeColorSlot::Border) => "Граница",
+        (Locale::En, ThemeColorSlot::Border) => "Border",
+        (Locale::Ru, ThemeColorSlot::Divider) => "Разделитель",
+        (Locale::En, ThemeColorSlot::Divider) => "Divider",
+        (Locale::Ru, ThemeColorSlot::PlayerBackground) => "Плеер",
+        (Locale::En, ThemeColorSlot::PlayerBackground) => "Player BG",
+        (Locale::Ru, ThemeColorSlot::PlayerControls) => "Кнопки плеера",
+        (Locale::En, ThemeColorSlot::PlayerControls) => "Player Controls",
+        (Locale::Ru, ThemeColorSlot::SelectionHover) => "Выделение",
+        (Locale::En, ThemeColorSlot::SelectionHover) => "Selection",
+        (Locale::Ru, ThemeColorSlot::NavBackground) => "Навигация",
+        (Locale::En, ThemeColorSlot::NavBackground) => "Nav BG",
+        (Locale::Ru, ThemeColorSlot::CardBackground) => "Карточка",
+        (Locale::En, ThemeColorSlot::CardBackground) => "Card BG",
+    }
+}
+
+pub fn format_contrast_summary(locale: Locale, report: &ContrastReport) -> String {
+    match locale {
+        Locale::Ru => format!(
+            "Контраст — текст {:.1}:1 · вторичн. {:.1}:1 · кнопка {:.1}:1 · плеер {:.1}:1",
+            report.text_bg_ratio,
+            report.secondary_text_ratio,
+            report.button_ratio,
+            report.player_ratio
+        ),
+        Locale::En => format!(
+            "Contrast — text {:.1}:1 · secondary {:.1}:1 · button {:.1}:1 · player {:.1}:1",
+            report.text_bg_ratio,
+            report.secondary_text_ratio,
+            report.button_ratio,
+            report.player_ratio
+        ),
+    }
+}
+
+pub fn format_contrast_warning(locale: Locale, issue: &ContrastIssue) -> String {
+    let slot_label = format_theme_slot_label(locale, issue.slot);
+    match locale {
+        Locale::Ru => format!(
+            "Низкий контраст для «{}»: {:.1}:1 (рекомендуется {:.1}:1). Совет: {}.",
+            slot_label,
+            issue.ratio,
+            issue.required_ratio,
+            issue.suggested_color.to_hex()
+        ),
+        Locale::En => format!(
+            "Low contrast for {}: {:.1}:1 (recommended {:.1}:1). Suggested: {}.",
+            slot_label,
+            issue.ratio,
+            issue.required_ratio,
+            issue.suggested_color.to_hex()
+        ),
     }
 }
 
@@ -543,6 +640,13 @@ pub struct UiStrings {
     pub theme_save_btn: &'static str,
     pub theme_cancel_preview_btn: &'static str,
     pub theme_reset_btn: &'static str,
+    pub theme_reset_slot_btn: &'static str,
+    pub theme_rename_palette_btn: &'static str,
+    pub theme_duplicate_palette_btn: &'static str,
+    pub theme_preview_suggestion_btn: &'static str,
+    pub theme_apply_suggestion_btn: &'static str,
+    pub theme_keep_colors_btn: &'static str,
+    pub theme_slots_label: &'static str,
     pub theme_preview_notice: &'static str,
     pub theme_palettes_label: &'static str,
     pub theme_palette_name_placeholder: &'static str,
@@ -744,7 +848,7 @@ pub fn strings_for(locale: Locale) -> UiStrings {
             pairing_title: "Сопряжение устройств",
             pairing_discover_btn: "Найти серверы в сети",
             pairing_server_url_label: "Адрес сервера (LAN / Tailscale)",
-            pairing_server_url_hint: "100.64.0.10:8083 или 192.168.1.x:8083",
+            pairing_server_url_hint: "uwupc.tailnet.ts.net / 100.x.y.z:8083",
             pairing_connect_direct_btn: "Отправить запрос на сопряжение",
             pairing_or_qr_label: "Или через QR-код (опционально)",
             pairing_waiting_hint: "Подтвердите запрос на Harmonia Desktop — ключ доступа придёт автоматически.",
@@ -783,7 +887,14 @@ pub fn strings_for(locale: Locale) -> UiStrings {
             theme_hex_label: "HEX (#RRGGBB)",
             theme_save_btn: "Сохранить",
             theme_cancel_preview_btn: "Отменить",
-            theme_reset_btn: "По умолчанию",
+            theme_reset_btn: "Сбросить тему",
+            theme_reset_slot_btn: "Сбросить цвет",
+            theme_rename_palette_btn: "Переименовать",
+            theme_duplicate_palette_btn: "Дублировать",
+            theme_preview_suggestion_btn: "Предпросмотр",
+            theme_apply_suggestion_btn: "Применить совет",
+            theme_keep_colors_btn: "Оставить мои цвета",
+            theme_slots_label: "Роль цвета",
             theme_preview_notice: "Активен предпросмотр (ещё не сохранено)",
             theme_palettes_label: "Сохранённые палитры",
             theme_palette_name_placeholder: "Название палитры",
@@ -982,7 +1093,7 @@ pub fn strings_for(locale: Locale) -> UiStrings {
             pairing_title: "Device Pairing",
             pairing_discover_btn: "Discover LAN Servers",
             pairing_server_url_label: "Server Address (LAN / Tailscale)",
-            pairing_server_url_hint: "100.64.0.10:8083 or 192.168.1.x:8083",
+            pairing_server_url_hint: "uwupc.tailnet.ts.net / 100.x.y.z:8083",
             pairing_connect_direct_btn: "Request Pairing",
             pairing_or_qr_label: "Or scan QR code (optional)",
             pairing_waiting_hint: "Approve this device on Harmonia Desktop — credentials will arrive automatically.",
@@ -1021,7 +1132,14 @@ pub fn strings_for(locale: Locale) -> UiStrings {
             theme_hex_label: "HEX (#RRGGBB)",
             theme_save_btn: "Save",
             theme_cancel_preview_btn: "Cancel",
-            theme_reset_btn: "Reset Default",
+            theme_reset_btn: "Reset Theme",
+            theme_reset_slot_btn: "Reset Color",
+            theme_rename_palette_btn: "Rename",
+            theme_duplicate_palette_btn: "Duplicate",
+            theme_preview_suggestion_btn: "Preview",
+            theme_apply_suggestion_btn: "Apply Fix",
+            theme_keep_colors_btn: "Keep My Colors",
+            theme_slots_label: "Color Role",
             theme_preview_notice: "Live preview active (not saved yet)",
             theme_palettes_label: "Saved Palettes",
             theme_palette_name_placeholder: "Palette name",

@@ -1,6 +1,6 @@
 import { HarmoniaTheme } from "theme.slint";
 import { HarmoniaStrings } from "strings.slint";
-import { AlbumItem, ArtistCreditItem, ArtistItem, DownloadQualityOption, DownloadQueueItem, DownloadedTrackItem, PlaylistItem, PlaylistTrackItem, StreamCacheLimitOption, TrackItem, QueueItem, DeviceItem, DiscoveredServerItem, LanguageOption, ThemePaletteItem } from "types.slint";
+import { AlbumItem, ArtistCreditItem, ArtistItem, DownloadQualityOption, DownloadQueueItem, DownloadedTrackItem, PlaylistItem, PlaylistTrackItem, StreamCacheLimitOption, TrackItem, QueueItem, DeviceItem, DiscoveredServerItem, LanguageOption, ThemeColorSlotItem, ThemePaletteItem } from "types.slint";
 import { IconHarmonia } from "components/icons.slint";
 import { MobileGlassRim } from "components/glass_surface.slint";
 import { MobileNavigationBar } from "components/bottom_nav.slint";
@@ -16,7 +16,7 @@ import { QueueSheet } from "views/queue_sheet.slint";
 import { PairingSheet } from "views/pairing_sheet.slint";
 import { PlaylistEditSheet, AddToPlaylistSheet, PlaylistCropSheet } from "views/playlist_sheets.slint";
 
-export { HarmoniaTheme, HarmoniaStrings, AlbumItem, ArtistCreditItem, ArtistItem, DownloadQualityOption, DownloadQueueItem, DownloadedTrackItem, PlaylistItem, PlaylistTrackItem, StreamCacheLimitOption, TrackItem, QueueItem, DeviceItem, DiscoveredServerItem, LanguageOption, ThemePaletteItem }
+export { HarmoniaTheme, HarmoniaStrings, AlbumItem, ArtistCreditItem, ArtistItem, DownloadQualityOption, DownloadQueueItem, DownloadedTrackItem, PlaylistItem, PlaylistTrackItem, StreamCacheLimitOption, TrackItem, QueueItem, DeviceItem, DiscoveredServerItem, LanguageOption, ThemeColorSlotItem, ThemePaletteItem }
 
 export component HarmoniaMobileApp inherits Window {
     title: HarmoniaStrings.app_title;
@@ -172,6 +172,10 @@ export component HarmoniaMobileApp inherits Window {
     in-out property <[DiscoveredServerItem]> discovered-servers: [];
     in-out property <bool> discovering-servers: false;
     in-out property <string> discovery-status: "";
+    in-out property <string> tailscale-status-text: "";
+    in-out property <bool> tailscale-active: false;
+    in-out property <bool> tailscale-installed: false;
+    in-out property <string> tailscale-action-label: "";
 
     // Settings
     in-out property <string> server-url: "";
@@ -183,10 +187,15 @@ export component HarmoniaMobileApp inherits Window {
     in-out property <string> appearance-mode: "dark";
     in-out property <string> reduced-motion-mode: "system";
     in-out property <string> theme-target: "accent";
+    in-out property <[ThemeColorSlotItem]> theme-color-slots: [];
+    in-out property <string> theme-active-slot-id: "accent_primary";
     in-out property <string> theme-hex-input: "#78BFE8";
     in-out property <string> theme-rgb-r: "120";
     in-out property <string> theme-rgb-g: "191";
     in-out property <string> theme-rgb-b: "232";
+    in-out property <string> theme-hsl-h: "202";
+    in-out property <string> theme-hsl-s: "71";
+    in-out property <string> theme-hsl-l: "69";
     in-out property <string> theme-palette-name: "";
     in-out property <float> theme-picker-h: 202.0;
     in-out property <float> theme-picker-s: 0.48;
@@ -195,6 +204,9 @@ export component HarmoniaMobileApp inherits Window {
     in-out property <color> theme-preview-swatch: #78BFE8;
     in-out property <bool> theme-dirty: false;
     in-out property <string> theme-error: "";
+    in-out property <string> theme-contrast-summary: "";
+    in-out property <string> theme-contrast-warning: "";
+    in-out property <bool> theme-contrast-has-suggestion: false;
     in-out property <[ThemePaletteItem]> theme-palettes: [];
     in-out property <string> cache-summary: "";
     in-out property <string> download-quality: "original";
@@ -297,20 +309,30 @@ export component HarmoniaMobileApp inherits Window {
     callback pairing-poll-capability(string);
     callback pairing-retry();
     callback pairing-reset();
+    callback open-tailscale();
+    callback refresh-tailscale();
 
     callback test-connection();
     callback locale-selected(string);
     callback appearance-mode-selected(string);
     callback reduced-motion-mode-selected(string);
     callback theme-target-selected(string);
+    callback theme-slot-selected(string);
     callback theme-hsv-changed(float, float, float);
     callback theme-hex-submitted(string);
     callback theme-rgb-submitted(string, string, string);
+    callback theme-hsl-submitted(string, string, string);
     callback theme-save();
     callback theme-cancel-preview();
+    callback theme-reset-slot();
     callback theme-reset-default();
+    callback theme-preview-suggestion();
+    callback theme-apply-suggestion();
+    callback theme-acknowledge-low-contrast();
     callback theme-select-palette(string);
     callback theme-save-palette(string);
+    callback theme-rename-palette(string);
+    callback theme-duplicate-palette(string);
     callback theme-delete-palette(string);
     callback clear-cache();
     callback quick-download-track(string);
@@ -586,15 +608,24 @@ export component HarmoniaMobileApp inherits Window {
             discovered-servers: root.discovered-servers;
             discovering-servers: root.discovering-servers;
             discovery-status: root.discovery-status;
+            tailscale-status-text: root.tailscale-status-text;
+            tailscale-active: root.tailscale-active;
+            tailscale-installed: root.tailscale-installed;
+            tailscale-action-label: root.tailscale-action-label;
             current-locale: root.current-locale;
             available-languages: root.available-languages;
             appearance-mode: root.appearance-mode;
             reduced-motion-mode: root.reduced-motion-mode;
             theme-target: root.theme-target;
+            theme-color-slots: root.theme-color-slots;
+            theme-active-slot-id: root.theme-active-slot-id;
             theme-hex-input <=> root.theme-hex-input;
             theme-rgb-r <=> root.theme-rgb-r;
             theme-rgb-g <=> root.theme-rgb-g;
             theme-rgb-b <=> root.theme-rgb-b;
+            theme-hsl-h <=> root.theme-hsl-h;
+            theme-hsl-s <=> root.theme-hsl-s;
+            theme-hsl-l <=> root.theme-hsl-l;
             theme-palette-name <=> root.theme-palette-name;
             theme-picker-h: root.theme-picker-h;
             theme-picker-s: root.theme-picker-s;
@@ -603,6 +634,9 @@ export component HarmoniaMobileApp inherits Window {
             theme-preview-swatch: root.theme-preview-swatch;
             theme-dirty: root.theme-dirty;
             theme-error: root.theme-error;
+            theme-contrast-summary: root.theme-contrast-summary;
+            theme-contrast-warning: root.theme-contrast-warning;
+            theme-contrast-has-suggestion: root.theme-contrast-has-suggestion;
             theme-palettes: root.theme-palettes;
             cache-summary: root.cache-summary;
             download-quality: root.download-quality;
@@ -631,18 +665,28 @@ export component HarmoniaMobileApp inherits Window {
             test-connection => { root.test-connection(); }
             discover-servers => { root.discover-servers(); }
             select-discovered-server(u) => { root.select-discovered-server(u); }
+            open-tailscale => { root.open-tailscale(); }
+            refresh-tailscale => { root.refresh-tailscale(); }
             locale-selected(code) => { root.locale-selected(code); }
             appearance-mode-selected(m) => { root.appearance-mode-selected(m); }
             reduced-motion-mode-selected(m) => { root.reduced-motion-mode-selected(m); }
             theme-target-selected(t) => { root.theme-target-selected(t); }
+            theme-slot-selected(s) => { root.theme-slot-selected(s); }
             theme-hsv-changed(h, s, v) => { root.theme-hsv-changed(h, s, v); }
             theme-hex-submitted(hex) => { root.theme-hex-submitted(hex); }
             theme-rgb-submitted(r, g, b) => { root.theme-rgb-submitted(r, g, b); }
+            theme-hsl-submitted(h, s, l) => { root.theme-hsl-submitted(h, s, l); }
             theme-save => { root.theme-save(); }
             theme-cancel-preview => { root.theme-cancel-preview(); }
+            theme-reset-slot => { root.theme-reset-slot(); }
             theme-reset-default => { root.theme-reset-default(); }
+            theme-preview-suggestion => { root.theme-preview-suggestion(); }
+            theme-apply-suggestion => { root.theme-apply-suggestion(); }
+            theme-acknowledge-low-contrast => { root.theme-acknowledge-low-contrast(); }
             theme-select-palette(id) => { root.theme-select-palette(id); }
             theme-save-palette(name) => { root.theme-save-palette(name); }
+            theme-rename-palette(name) => { root.theme-rename-palette(name); }
+            theme-duplicate-palette(name) => { root.theme-duplicate-palette(name); }
             theme-delete-palette(id) => { root.theme-delete-palette(id); }
             clear-cache => { root.clear-cache(); }
             download-quality-selected(q) => { root.download-quality-selected(q); }
@@ -903,6 +947,10 @@ export component HarmoniaMobileApp inherits Window {
         discovered-servers: root.discovered-servers;
         discovering-servers: root.discovering-servers;
         discovery-status: root.discovery-status;
+        tailscale-status-text: root.tailscale-status-text;
+        tailscale-active: root.tailscale-active;
+        tailscale-installed: root.tailscale-installed;
+        tailscale-action-label: root.tailscale-action-label;
         inset-top: root.inset-top;
         inset-bottom: root.inset-bottom;
         inset-left: root.inset-left;
@@ -917,6 +965,8 @@ export component HarmoniaMobileApp inherits Window {
         poll-with-capability(cap) => { root.pairing-poll-capability(cap); }
         retry-pairing => { root.pairing-retry(); }
         reset-pairing => { root.pairing-reset(); }
+        open-tailscale => { root.open-tailscale(); }
+        refresh-tailscale => { root.refresh-tailscale(); }
     }
 
     // Z-Layer 4: Track Overflow Action Sheet

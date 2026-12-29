@@ -155,12 +155,42 @@ pub fn parse_pairing_qr(
         return Err(CryptoV2Error::InvalidQr("pairing session expired".into()));
     }
 
+    let mut endpoints = Vec::new();
+    for raw_ep in &payload.endpoints {
+        let trimmed = raw_ep.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(ep_url) = url::Url::parse(trimmed) else {
+            continue;
+        };
+        if ep_url.scheme() != "http" {
+            continue;
+        }
+        let Some(host) = ep_url.host_str() else {
+            continue;
+        };
+        let host_lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
+        if host_lower == "localhost"
+            || host_lower == "127.0.0.1"
+            || host_lower == "::1"
+            || host_lower.starts_with("127.")
+        {
+            continue;
+        }
+        let normalized = ep_url.as_str().trim_end_matches('/').to_string();
+        if !endpoints.contains(&normalized) {
+            endpoints.push(normalized);
+        }
+    }
+
     Ok(PairingPayload {
         version: payload.version,
         server_url: parsed_url.as_str().trim_end_matches('/').to_string(),
         pairing_id: payload.pairing_id.trim().to_string(),
         pairing_code: payload.pairing_code.trim().to_string(),
         expires_at: payload.expires_at.trim().to_string(),
+        endpoints,
     })
 }
 
@@ -255,6 +285,7 @@ mod qr_pairing_tests {
             pairing_code: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
             expires_at: (now + Duration::minutes(5)).to_rfc3339(),
+            endpoints: Vec::new(),
         }
     }
 

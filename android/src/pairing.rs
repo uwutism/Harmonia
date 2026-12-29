@@ -291,14 +291,41 @@ impl PairingController {
             .timeout(std::time::Duration::from_secs(6))
             .build()
             .unwrap_or_default();
-        let health_opt = match verify_server_health(&probe_client, &payload.server_url).await {
-            Ok((_, health)) => Some(health),
-            Err(SharedError::Http {
-                status: 404 | 405 | 501,
-                ..
-            }) => None,
-            Err(e) => return Err(PairingError::Api(e)),
-        };
+
+        let candidate_urls = merge_endpoints(&payload.server_url, &payload.endpoints, &[]);
+        let mut active_url = payload.server_url.clone();
+        let mut health_opt = None;
+        let mut first_hard_err: Option<SharedError> = None;
+
+        for candidate in &candidate_urls {
+            match verify_server_health(&probe_client, candidate).await {
+                Ok((verified_url, health)) => {
+                    active_url = verified_url;
+                    health_opt = Some(health);
+                    first_hard_err = None;
+                    break;
+                }
+                Err(SharedError::Http {
+                    status: 404 | 405 | 501,
+                    ..
+                }) => {
+                    active_url = candidate.clone();
+                    health_opt = None;
+                    first_hard_err = None;
+                    break;
+                }
+                Err(e) => {
+                    if first_hard_err.is_none() {
+                        first_hard_err = Some(e);
+                    }
+                }
+            }
+        }
+        if let Some(err) = first_hard_err {
+            return Err(PairingError::Api(err));
+        }
+
+        let merged_endpoints = merge_endpoints(&active_url, &candidate_urls, &[]);
 
         let trimmed_name = device_name.trim();
         let name = if trimmed_name.is_empty() {
@@ -310,7 +337,7 @@ impl PairingController {
         let keys = ClientKeyPair::generate();
         let client_cap = generate_capability_hex();
         let idem_key = Uuid::new_v4().to_string();
-        let client = ApiClient::new(&payload.server_url, "");
+        let client = ApiClient::new(&active_url, "");
 
         let req = build_qr_pairing_request(
             payload.pairing_id.clone(),
@@ -329,7 +356,7 @@ impl PairingController {
             .to_string();
 
         let rec = PendingPairingRecord {
-            server_url: payload.server_url.clone(),
+            server_url: active_url,
             pairing_session_id: payload.pairing_id,
             pairing_request_id: request_id,
             device_name: name.to_string(),
@@ -344,7 +371,7 @@ impl PairingController {
                 .as_ref()
                 .map(|h| h.server_name.trim().to_string())
                 .filter(|s| !s.is_empty()),
-            endpoint_urls: merge_endpoints(&payload.server_url, &[], &[]),
+            endpoint_urls: merged_endpoints,
             idempotency_key: Some(idem_key),
         };
         self.save_pending(&rec)?;
@@ -534,6 +561,25 @@ impl PairingController {
 
         if ack.status == "delivery_acknowledged" {
             let _ = self.clear_pending();
+            let authed_client = ApiClient::new(&active_url, &creds.bearer_token);
+            if let Ok(net_info) = authed_client.network_endpoints().await {
+                let remote_urls: Vec<String> =
+                    net_info.endpoints.into_iter().map(|e| e.url).collect();
+                if !remote_urls.is_empty() {
+                    let mut updated_creds = creds.clone();
+                    updated_creds.endpoint_urls =
+                        merge_endpoints(&active_url, &creds.endpoint_urls, &remote_urls);
+                    if updated_creds.server_id.is_none() && !net_info.server_id.trim().is_empty() {
+                        updated_creds.server_id = Some(net_info.server_id);
+                    }
+                    if updated_creds.server_name.is_none()
+                        && !net_info.server_name.trim().is_empty()
+                    {
+                        updated_creds.server_name = Some(net_info.server_name);
+                    }
+                    let _ = self.store.save_credentials(&updated_creds);
+                }
+            }
             Ok(PairingOutcome::Connected {
                 server_url: creds.server_url.clone(),
                 device_id: delivery.device_id,

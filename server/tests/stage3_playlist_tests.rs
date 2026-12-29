@@ -11,7 +11,11 @@ use sqlx::migrate::Migrator;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-fn build_multipart_image_body(filename: &str, content_type: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+fn build_multipart_image_body(
+    filename: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> (String, Vec<u8>) {
     let boundary = "----harmonia-stage3-test-boundary";
     let mut body = Vec::with_capacity(bytes.len() + 256);
     body.extend_from_slice(
@@ -109,7 +113,9 @@ async fn api_json(
     }
     let refs: Vec<(&str, &str)> = hdrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let (st, _resp_hdrs, raw) = send_req(app, method, uri, payload, &refs).await;
-    let val = serde_json::from_slice(&raw).unwrap_or_else(|_| serde_json::json!({ "raw": String::from_utf8_lossy(&raw).to_string() }));
+    let val = serde_json::from_slice(&raw).unwrap_or_else(
+        |_| serde_json::json!({ "raw": String::from_utf8_lossy(&raw).to_string() }),
+    );
     (st, val)
 }
 
@@ -210,7 +216,10 @@ async fn migration_0009_preserves_legacy_playlists_and_adds_revision() {
     assert_eq!(detail.playlist.name, "Legacy Favorites");
     assert_eq!(detail.playlist.revision, 1);
     assert_eq!(detail.playlist.track_count, 1);
-    assert_eq!(detail.tracks[0].fallback_title.as_deref(), Some("Saved Title"));
+    assert_eq!(
+        detail.tracks[0].fallback_title.as_deref(),
+        Some("Saved Title")
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -220,7 +229,10 @@ async fn playlist_crud_reorder_duplicate_missing_track_unavailable_and_conflicts
     let (state, root, _pool) = setup_env_with("").await;
     let app = harmonia::api::router().with_state(state.clone());
 
-    let album_dir = root.join("music").join("Stage3 Artist").join("Stage3 Album");
+    let album_dir = root
+        .join("music")
+        .join("Stage3 Artist")
+        .join("Stage3 Album");
     std::fs::create_dir_all(&album_dir).unwrap();
     std::fs::write(album_dir.join("01 One.wav"), make_wav(8000)).unwrap();
     std::fs::write(album_dir.join("02 Two.wav"), make_wav(8000)).unwrap();
@@ -341,7 +353,10 @@ async fn playlist_crud_reorder_duplicate_missing_track_unavailable_and_conflicts
     let (st, compacted) = api_json(
         &app,
         "DELETE",
-        &format!("/api/v1/playlists/{}/tracks/{}?expected_revision=5", pid, e2_id),
+        &format!(
+            "/api/v1/playlists/{}/tracks/{}?expected_revision=5",
+            pid, e2_id
+        ),
         None,
         None,
     )
@@ -358,8 +373,14 @@ async fn playlist_crud_reorder_duplicate_missing_track_unavailable_and_conflicts
     let (st, _) = api_json(&app, "POST", "/api/v1/library/scan", None, None).await;
     assert_eq!(st, StatusCode::OK);
 
-    let (st, after_missing) =
-        api_json(&app, "GET", &format!("/api/v1/playlists/{}", pid), None, None).await;
+    let (st, after_missing) = api_json(
+        &app,
+        "GET",
+        &format!("/api/v1/playlists/{}", pid),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     assert!(
         after_missing["revision"].as_i64().unwrap() > 6,
@@ -474,7 +495,14 @@ async fn playlist_artwork_validation_replacement_deletion_auth_and_ws_sync() {
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
 
     // 4. Upload valid PNG artwork -> GET artwork returns bytes, JSON hides filesystem path!
-    let valid_png = artwork_core::encode_rgba_png(&[120, 191, 232, 255, 8, 10, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255], 2, 2).unwrap();
+    let valid_png = artwork_core::encode_rgba_png(
+        &[
+            120, 191, 232, 255, 8, 10, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255,
+        ],
+        2,
+        2,
+    )
+    .unwrap();
     let (b_png, body_png) = build_multipart_image_body("cover.png", "image/png", &valid_png);
     let ct_png = format!("multipart/form-data; boundary={}", b_png);
     let (st, _, resp_raw) = send_req(
@@ -515,8 +543,7 @@ async fn playlist_artwork_validation_replacement_deletion_auth_and_ws_sync() {
 
     // 5. Replace artwork with valid WebP -> previous PNG deleted cleanly!
     let valid_webp = valid_minimal_webp();
-    let (b_webp, body_webp) =
-        build_multipart_image_body("cover.webp", "image/webp", &valid_webp);
+    let (b_webp, body_webp) = build_multipart_image_body("cover.webp", "image/webp", &valid_webp);
     let ct_webp = format!("multipart/form-data; boundary={}", b_webp);
     let (st, _, _) = send_req(
         &app,

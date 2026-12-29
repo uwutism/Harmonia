@@ -302,6 +302,65 @@ pub fn resolve_pairing_qr_url(
     Ok(valid_desktop)
 }
 
+/// Resolves the primary server URL and prioritized fallback endpoints for a Pairing QR payload.
+///
+/// - Preserves an explicitly configured `advertised_url` as the primary URL (rejecting loopback
+///   and TLS schemes), and appends non-loopback `server_endpoints` / local Tailscale fallback.
+/// - When `advertised_url` is blank and `desktop_server_url` is loopback, falls back to the first
+///   reachable endpoint from `server_endpoints` or `local_tailscale` (`(addr, http_port)`).
+pub fn resolve_pairing_qr_endpoints(
+    advertised_url: &str,
+    desktop_server_url: &str,
+    server_endpoints: &[String],
+    local_tailscale: Option<(&str, u16)>,
+    locale: Locale,
+) -> Result<(String, Vec<String>), UrlValidationError> {
+    let mut extras: Vec<String> = Vec::new();
+    for ep in server_endpoints {
+        if let Ok(valid) = validate_http_server_url(ep, locale) {
+            if !is_loopback_url(&valid) {
+                extras.push(valid);
+            }
+        }
+    }
+    if let Some((addr, port)) = local_tailscale {
+        let host = addr.trim().trim_end_matches('.');
+        if !host.is_empty() {
+            let candidate = format!("http://{}:{}", host, port);
+            if let Ok(valid) = validate_http_server_url(&candidate, locale) {
+                if !is_loopback_url(&valid) {
+                    extras.push(valid);
+                }
+            }
+        }
+    }
+
+    let advertised = advertised_url.trim();
+    let primary = if !advertised.is_empty() {
+        resolve_pairing_qr_url(advertised, desktop_server_url, locale)?
+    } else if !is_loopback_url(desktop_server_url) {
+        validate_http_server_url(desktop_server_url, locale)?
+    } else {
+        let prioritized = harmonia_shared::prioritize_endpoints(&extras);
+        prioritized.into_iter().next().ok_or_else(|| {
+            UrlValidationError::LoopbackNotReachable(i18n::format_loopback_qr_error(locale))
+        })?
+    };
+
+    let mut all = Vec::with_capacity(1 + extras.len());
+    all.push(primary.clone());
+    all.extend(extras);
+    let prioritized = harmonia_shared::prioritize_endpoints(&all);
+    let mut deduped = Vec::with_capacity(prioritized.len());
+    deduped.push(primary.clone());
+    for u in prioritized {
+        if u != primary && !deduped.contains(&u) {
+            deduped.push(u);
+        }
+    }
+    Ok((primary, deduped))
+}
+
 /// Builds the QR payload URI (`harmonia://pair?payload=<base64url>`) from ephemeral session fields.
 pub fn build_pairing_qr_uri(payload: &PairingPayload) -> Result<String, String> {
     encode_pairing_qr_uri(payload).map_err(|e| e.to_string())
@@ -481,6 +540,7 @@ mod tests {
             pairing_code: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
             expires_at: "2026-11-26T15:30:00Z".to_string(),
+            endpoints: Vec::new(),
         };
 
         let uri = build_pairing_qr_uri(&payload).expect("build desktop pairing QR URI");
@@ -509,6 +569,54 @@ mod tests {
             qr.width() > 21,
             "QR code matrix should encode full deep link"
         );
+    }
+
+    #[test]
+    fn resolve_pairing_qr_endpoints_falls_back_from_loopback_to_tailscale_and_server_eps() {
+        let server_eps = vec![
+            "http://127.0.0.1:8085".to_string(),
+            "http://192.168.1.42:8085".to_string(),
+            "http://100.78.60.25:8085".to_string(),
+        ];
+        let (primary, eps) = resolve_pairing_qr_endpoints(
+            "",
+            "http://127.0.0.1:8085",
+            &server_eps,
+            Some(("pc.tailnet.ts.net", 8085)),
+            Locale::Ru,
+        )
+        .expect("should resolve external endpoints");
+        assert!(!is_loopback_url(&primary));
+        assert!(eps.contains(&primary));
+        assert!(eps.contains(&"http://192.168.1.42:8085".to_string()));
+        assert!(eps.contains(&"http://100.78.60.25:8085".to_string()));
+        assert!(eps.contains(&"http://pc.tailnet.ts.net:8085".to_string()));
+        assert!(eps.iter().all(|u| !is_loopback_url(u)));
+
+        // Explicit advertised URL is preserved as primary
+        let (explicit_primary, explicit_eps) = resolve_pairing_qr_endpoints(
+            "http://192.168.1.99:8083/",
+            "http://127.0.0.1:8083",
+            &server_eps,
+            None,
+            Locale::En,
+        )
+        .expect("explicit advertised url preserved");
+        assert_eq!(explicit_primary, "http://192.168.1.99:8083");
+        assert_eq!(explicit_eps[0], "http://192.168.1.99:8083");
+
+        // All loopback with no fallback errors cleanly
+        let err = resolve_pairing_qr_endpoints(
+            "",
+            "http://127.0.0.1:8083",
+            &["http://localhost:8083".to_string()],
+            None,
+            Locale::En,
+        );
+        assert!(matches!(
+            err,
+            Err(UrlValidationError::LoopbackNotReachable(_))
+        ));
     }
 
     #[test]

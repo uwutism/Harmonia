@@ -377,7 +377,10 @@ async fn persisted_overrides_and_atomic_explicit_downgrade_protect_offline_copy(
     let loaded = load_preferences(Some(&prefs_path));
     assert_eq!(loaded.download_over_mobile_data, Some(true));
     assert_eq!(
-        loaded.track_download_quality_overrides.get("trk-x").map(String::as_str),
+        loaded
+            .track_download_quality_overrides
+            .get("trk-x")
+            .map(String::as_str),
         Some("mp3_320")
     );
 
@@ -637,11 +640,27 @@ async fn stage5d_storage_breakdown_counts_completed_queued_failed_and_formats_su
     let base_url = format!("http://{addr}");
 
     // 1 completed
-    mgr.enqueue_download(&rt, base_url.clone(), "tok".into(), "trk-ok".into(), "original".into(), Arc::new(|| {})).unwrap();
+    mgr.enqueue_download(
+        &rt,
+        base_url.clone(),
+        "tok".into(),
+        "trk-ok".into(),
+        "original".into(),
+        Arc::new(|| {}),
+    )
+    .unwrap();
     wait_for_state(&mgr, "trk-ok", DownloadState::Downloaded).await;
 
     // 1 failed
-    mgr.enqueue_download(&rt, base_url.clone(), "tok".into(), "trk-err".into(), "original".into(), Arc::new(|| {})).unwrap();
+    mgr.enqueue_download(
+        &rt,
+        base_url.clone(),
+        "tok".into(),
+        "trk-err".into(),
+        "original".into(),
+        Arc::new(|| {}),
+    )
+    .unwrap();
     wait_for_state(&mgr, "trk-err", DownloadState::Failed).await;
 
     // 2 queued (paused for Wi-Fi)
@@ -684,7 +703,9 @@ async fn stage5d_storage_breakdown_counts_completed_queued_failed_and_formats_su
     assert_eq!(format_eta_human(75), "1:15");
     assert_eq!(format_eta_human(3661), "1:01:01");
     let en = format_storage_downloads_summary(Locale::En, 2048, 1, 2, 1);
-    assert!(en.contains("1 completed") && en.contains("2 active/queued") && en.contains("1 failed"));
+    assert!(
+        en.contains("1 completed") && en.contains("2 active/queued") && en.contains("1 failed")
+    );
     let ru = format_storage_downloads_summary(Locale::Ru, 2048, 1, 2, 1);
     assert!(ru.contains("скачано: 1") && ru.contains("в очереди: 2") && ru.contains("ошибок: 1"));
 

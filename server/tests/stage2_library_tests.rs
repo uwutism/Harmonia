@@ -165,10 +165,7 @@ async fn task5_library_folder_validation_persistence_and_non_destructive_switch(
         .as_str()
         .unwrap()
         .ends_with("alt_music"));
-    assert!(set_info["indexed_dir"]
-        .as_str()
-        .unwrap()
-        .ends_with("music"));
+    assert!(set_info["indexed_dir"].as_str().unwrap().ends_with("music"));
 
     // Catalog stays untouched until scan is triggered
     let tracks_still_there = database::list_tracks(&pool).await.unwrap();
@@ -241,7 +238,11 @@ async fn task6_reconciles_moves_renames_deletions_metadata_and_preserves_playlis
     let t2_path = alb_a1.join("02 Noon.wav");
     let t3_path = alb_a2.join("01 Dusk.wav");
     let t4_path = alb_b1.join("01 Solo.wav");
-    std::fs::write(&t1_path, build_tagged_mp3("Dawn", "Artist A", "Vol. 1", Some("2020"))).unwrap();
+    std::fs::write(
+        &t1_path,
+        build_tagged_mp3("Dawn", "Artist A", "Vol. 1", Some("2020")),
+    )
+    .unwrap();
     std::fs::write(&t2_path, make_wav(8000)).unwrap();
     std::fs::write(&t3_path, make_wav(9000)).unwrap();
     std::fs::write(&t4_path, make_wav(10000)).unwrap();
@@ -314,7 +315,10 @@ async fn task6_reconciles_moves_renames_deletions_metadata_and_preserves_playlis
     // Artist B + Solo Album pruned, Artist A preserved!
     let tracks_after = database::list_tracks(&pool).await.unwrap();
     assert_eq!(tracks_after.len(), 3);
-    let t1_after = tracks_after.iter().find(|t| t.id == t1_id).expect("t1 UUID preserved");
+    let t1_after = tracks_after
+        .iter()
+        .find(|t| t.id == t1_id)
+        .expect("t1 UUID preserved");
     assert!(t1_after.file_path.contains("Vol. 1 Remastered"));
     assert!(t1_after.file_path.ends_with("01 Dawn Renamed.mp3"));
     assert!(tracks_after.iter().all(|t| t.id != t4_id));
@@ -344,7 +348,12 @@ async fn task6_reconciles_moves_renames_deletions_metadata_and_preserves_playlis
 
     // 3. Modify embedded ID3 metadata on moved t1 and scan again -> updates metadata keeping UUID
     let t1_cur_path = alb_a1_renamed.join("01 Dawn Renamed.mp3");
-    let edited_bytes = build_tagged_mp3("Dawn (2026 Edit)", "Artist A", "Vol. 1 Remastered", Some("2026"));
+    let edited_bytes = build_tagged_mp3(
+        "Dawn (2026 Edit)",
+        "Artist A",
+        "Vol. 1 Remastered",
+        Some("2026"),
+    );
     std::fs::write(&t1_cur_path, &edited_bytes).unwrap();
     harmonia::storage::watcher::run_scan_once(&state).await;
 
@@ -375,7 +384,11 @@ async fn task6_root_inaccessible_or_empty_folder_and_burst_safety() {
     let dir = root.join("music").join("BurstBand").join("LP");
     std::fs::create_dir_all(&dir).unwrap();
     for i in 1..=10 {
-        std::fs::write(dir.join(format!("{:02} Track.wav", i)), make_wav(4000 + i * 10)).unwrap();
+        std::fs::write(
+            dir.join(format!("{:02} Track.wav", i)),
+            make_wav(4000 + i * 10),
+        )
+        .unwrap();
     }
     harmonia::storage::scanner::scan_directory_with_report(&state)
         .await
@@ -412,7 +425,9 @@ async fn task6_root_inaccessible_or_empty_folder_and_burst_safety() {
     let next_alb = next_music.join("New Artist").join("New Album");
     std::fs::create_dir_all(&next_alb).unwrap();
     std::fs::write(next_alb.join("01 Fresh.wav"), make_wav(4444)).unwrap();
-    let pl = database::create_playlist(&pool, "KeepMe", None).await.unwrap();
+    let pl = database::create_playlist(&pool, "KeepMe", None)
+        .await
+        .unwrap();
     let old_tid = database::list_tracks(&pool).await.unwrap()[0].id;
     database::add_track_to_playlist(&pool, &pl.id.into_uuid(), &old_tid.into_uuid())
         .await
@@ -552,7 +567,9 @@ fn build_tagged_mp3_with_art(title: &str, artist: &str, album: &str, year: &str)
         f
     }
 
-    let jpeg_stub: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9];
+    let jpeg_stub: &[u8] = &[
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9,
+    ];
     let mut apic_payload = Vec::with_capacity(14 + jpeg_stub.len());
     apic_payload.push(0x00);
     apic_payload.extend_from_slice(b"image/jpeg\0");
@@ -659,7 +676,12 @@ async fn task8_metadata_edit_separates_db_only_and_confirmed_atomic_file_tag_wri
         })),
     )
     .await;
-    assert_eq!(st_file, StatusCode::OK, "{}", String::from_utf8_lossy(&raw_file));
+    assert_eq!(
+        st_file,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&raw_file)
+    );
     let res_file: serde_json::Value = serde_json::from_slice(&raw_file).unwrap();
     assert_eq!(res_file["db_updated"], true);
     assert_eq!(res_file["file_written"], true);
@@ -677,7 +699,10 @@ async fn task8_metadata_edit_separates_db_only_and_confirmed_atomic_file_tag_wri
     assert_eq!(probed.album.as_deref(), Some("Звезда"));
     assert_eq!(probed.artist.as_deref(), Some("Кино, Guest Two"));
     assert_eq!(probed.genre.as_deref(), Some("Rock"));
-    assert!(probed.artwork.is_some(), "embedded cover artwork must be preserved");
+    assert!(
+        probed.artwork.is_some(),
+        "embedded cover artwork must be preserved"
+    );
 
     // Re-scan after write stays completely idempotent with 0 extra changes or duplicates
     let rescan = harmonia::storage::scanner::scan_directory(&state)
@@ -820,11 +845,7 @@ async fn task9_entity_aware_catalog_search_ranks_artists_albums_and_tracks() {
 
     // Add a featured credit ("Guest Feat") onto Hyperballad without matching album title/artist
     let tracks = database::list_tracks(&pool).await.unwrap();
-    let hyper_id = tracks
-        .iter()
-        .find(|t| t.title == "Hyperballad")
-        .unwrap()
-        .id;
+    let hyper_id = tracks.iter().find(|t| t.title == "Hyperballad").unwrap().id;
     let (st_meta, _) = api_json(
         &state,
         "PUT",
@@ -900,7 +921,10 @@ async fn task9_entity_aware_catalog_search_ranks_artists_albums_and_tracks() {
     let (st, raw) = api_json(
         &state,
         "GET",
-        &format!("/api/v1/search/catalog?q={}", pct_encode_query("guest feat")),
+        &format!(
+            "/api/v1/search/catalog?q={}",
+            pct_encode_query("guest feat")
+        ),
         None,
     )
     .await;

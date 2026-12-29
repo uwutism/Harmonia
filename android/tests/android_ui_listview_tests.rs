@@ -529,11 +529,17 @@ fn library_listview_virtualization_sorting_artwork_and_scoped_sync() {
     assert_eq!(ui.get_selected_album_id().as_str(), "");
 
     // Task 12 UI: Guest Star has 0 owned albums, 2 unique tracks, and 2 Additional Tracks (no own-album dup)
-    assert_eq!(ui.get_selected_artist().stats_label.as_str(), "0 albums · 2 tracks");
+    assert_eq!(
+        ui.get_selected_artist().stats_label.as_str(),
+        "0 albums · 2 tracks"
+    );
     assert_eq!(ui.get_artist_albums().row_count(), 0);
     assert_eq!(ui.get_artist_tracks().row_count(), 2);
     ui.invoke_select_artist(SharedString::from(s2_art_main.to_string()));
-    assert_eq!(ui.get_selected_artist().stats_label.as_str(), "1 album · 1 track");
+    assert_eq!(
+        ui.get_selected_artist().stats_label.as_str(),
+        "1 album · 1 track"
+    );
     assert_eq!(ui.get_artist_albums().row_count(), 1);
     assert_eq!(ui.get_artist_tracks().row_count(), 0);
 
@@ -711,8 +717,12 @@ fn verify_stage3_live_ui(
     ui.invoke_theme_target_selected(SharedString::from("accent"));
     ui.invoke_theme_hex_submitted(SharedString::from("#080A0C"));
     assert!(
-        !ui.get_theme_error().is_empty(),
-        "near-zero contrast theme must show localized error"
+        !ui.get_theme_contrast_warning().is_empty(),
+        "near-zero contrast theme must show non-blocking contrast warning"
+    );
+    assert!(
+        ui.get_theme_error().is_empty(),
+        "low contrast must not block editing with theme_error"
     );
     ui.invoke_theme_hex_submitted(SharedString::from("#55BDF0"));
     assert!(ui.get_theme_error().is_empty());
@@ -815,8 +825,18 @@ fn verify_stage3_portrait_gestures(
     ui.set_confirm_open(false);
 
     ui.invoke_play_album(SharedString::from(alb_id), false);
-    let tr1_id = ui.get_queue_items().row_data(0).unwrap().track_id.to_string();
-    let tr2_id = ui.get_queue_items().row_data(1).unwrap().track_id.to_string();
+    let tr1_id = ui
+        .get_queue_items()
+        .row_data(0)
+        .unwrap()
+        .track_id
+        .to_string();
+    let tr2_id = ui
+        .get_queue_items()
+        .row_data(1)
+        .unwrap()
+        .track_id
+        .to_string();
     assert_ne!(tr1_id, tr2_id);
     assert_eq!(ui.get_current_track_id().as_str(), tr1_id);
     ui.set_player_open(true);
@@ -888,14 +908,15 @@ fn verify_stage3_portrait_gestures(
         position: LogicalPosition::new(202.0, 380.0),
         button: PointerEventButton::Left,
     });
-    assert!(!ui.get_player_open(), "downward swipe dismisses PlayerSheet");
+    assert!(
+        !ui.get_player_open(),
+        "downward swipe dismisses PlayerSheet"
+    );
 
     ctrl.state.lock().unwrap().playback.shuffle = saved_shuffle;
 }
 
-fn verify_android_liquid_glass_responsive_insets_and_ime(
-    ui: &harmonia_android::HarmoniaMobileApp,
-) {
+fn verify_android_liquid_glass_responsive_insets_and_ime(ui: &harmonia_android::HarmoniaMobileApp) {
     let win = ui.window();
     let theme = ui.global::<harmonia_android::HarmoniaTheme>();
 
@@ -923,11 +944,16 @@ fn verify_android_liquid_glass_responsive_insets_and_ime(
         0xF5,
         "custom Soft-Blue variant propagates cleanly"
     );
-    harmonia_android::apply_theme_to_mobile_window(ui, &harmonia_shared::CustomThemeConfig::default());
+    harmonia_android::apply_theme_to_mobile_window(
+        ui,
+        &harmonia_shared::CustomThemeConfig::default(),
+    );
 
     // 2. Viewport resolution matrix + display cutouts + fontScale + IME keyboard insets
     let matrix = [
-        (360.0_f32, 800.0_f32, 28.0_f32, 18.0_f32, 0.0_f32, 0.0_f32, 1.0_f32),
+        (
+            360.0_f32, 800.0_f32, 28.0_f32, 18.0_f32, 0.0_f32, 0.0_f32, 1.0_f32,
+        ),
         (360.0, 780.0, 32.0, 24.0, 0.0, 0.0, 1.15),
         (393.0, 873.0, 34.0, 22.0, 0.0, 0.0, 1.0),
         (412.0, 915.0, 36.0, 24.0, 0.0, 0.0, 1.35),

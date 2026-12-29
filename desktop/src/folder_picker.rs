@@ -270,7 +270,10 @@ fn win32_open_dialog(
             &mut dlg_ptr,
         );
         if hr < 0 || dlg_ptr.is_null() {
-            return Err(format!("IFileOpenDialog creation failed: 0x{:08X}", hr as u32));
+            return Err(format!(
+                "IFileOpenDialog creation failed: 0x{:08X}",
+                hr as u32
+            ));
         }
         let dialog = ComObject(dlg_ptr);
 
@@ -282,8 +285,7 @@ fn win32_open_dialog(
         type SetTitleFn = unsafe extern "system" fn(*mut c_void, *const u16) -> i32;
         type SetFolderFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
         type GetResultFn = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32;
-        type GetDisplayNameFn =
-            unsafe extern "system" fn(*mut c_void, i32, *mut *mut u16) -> i32;
+        type GetDisplayNameFn = unsafe extern "system" fn(*mut c_void, i32, *mut *mut u16) -> i32;
 
         let show: ShowFn = std::mem::transmute(dialog.vtable_fn(3));
         let set_file_types: SetFileTypesFn = std::mem::transmute(dialog.vtable_fn(4));
@@ -355,7 +357,10 @@ fn win32_open_dialog(
             return Ok(None);
         }
         if show_hr < 0 {
-            return Err(format!("Folder dialog Show failed: 0x{:08X}", show_hr as u32));
+            return Err(format!(
+                "Folder dialog Show failed: 0x{:08X}",
+                show_hr as u32
+            ));
         }
 
         let mut res_item_ptr: *mut c_void = null_mut();

@@ -60,9 +60,15 @@ pub fn search_catalog(
     let track_map: HashMap<Uuid, &Track> = tracks.iter().map(|t| (t.id, t)).collect();
 
     let best = ranked.best.and_then(|b| match b {
-        BestMatchRef::Artist(id) => artist_map.get(&id).map(|a| BestSearchResult::Artist((*a).clone())),
-        BestMatchRef::Album(id) => album_map.get(&id).map(|a| BestSearchResult::Album((*a).clone())),
-        BestMatchRef::Track(id) => track_map.get(&id).map(|t| BestSearchResult::Track((*t).clone())),
+        BestMatchRef::Artist(id) => artist_map
+            .get(&id)
+            .map(|a| BestSearchResult::Artist((*a).clone())),
+        BestMatchRef::Album(id) => album_map
+            .get(&id)
+            .map(|a| BestSearchResult::Album((*a).clone())),
+        BestMatchRef::Track(id) => track_map
+            .get(&id)
+            .map(|t| BestSearchResult::Track((*t).clone())),
     });
 
     SearchResponse {
@@ -146,7 +152,13 @@ mod tests {
         let alb_blood = mk_album(10, "Группа крови", Some(a_kino.id), Some(1988));
         let alb_self = mk_album(11, "Последний герой", Some(a_kino.id), Some(1989));
         let tr_title_album = mk_track(100, "Группа крови", alb_blood.id, vec![a_kino.id], 1);
-        let tr_second = mk_track(101, "Закрой за мной дверь", alb_blood.id, vec![a_kino.id], 2);
+        let tr_second = mk_track(
+            101,
+            "Закрой за мной дверь",
+            alb_blood.id,
+            vec![a_kino.id],
+            2,
+        );
         let tr_feat = mk_track(
             102,
             "Кино и время (feat. Guest Artist)",
@@ -162,7 +174,9 @@ mod tests {
         // 1. Searching artist picks Artist even though track starts with artist's name
         //    and album contains weak substring match
         let r_artist = search_catalog(&artists, &albums, &tracks, "  КИНО ");
-        assert!(matches!(r_artist.best, Some(BestSearchResult::Artist(ref a)) if a.id == a_kino.id));
+        assert!(
+            matches!(r_artist.best, Some(BestSearchResult::Artist(ref a)) if a.id == a_kino.id)
+        );
         assert_eq!(r_artist.albums.len(), 2);
         assert_eq!(r_artist.tracks.len(), 3);
 
@@ -184,16 +198,22 @@ mod tests {
         // 2. Searching album picks Album even though title track has identical name,
         // and keeps all tracks belonging to that album!
         let r_album = search_catalog(&artists, &albums, &tracks, "группа крови");
-        assert!(matches!(r_album.best, Some(BestSearchResult::Album(ref al)) if al.id == alb_blood.id));
+        assert!(
+            matches!(r_album.best, Some(BestSearchResult::Album(ref al)) if al.id == alb_blood.id)
+        );
         assert_eq!(r_album.tracks[0].id, tr_title_album.id);
         assert!(r_album.tracks.iter().any(|t| t.id == tr_second.id));
 
         // 3. Searching specific track picks Track as Best Result
         let r_track = search_catalog(&artists, &albums, &tracks, "Закрой за мной дверь");
-        assert!(matches!(r_track.best, Some(BestSearchResult::Track(ref t)) if t.id == tr_second.id));
+        assert!(
+            matches!(r_track.best, Some(BestSearchResult::Track(ref t)) if t.id == tr_second.id)
+        );
 
         // 4. Empty & no-match queries
-        assert!(search_catalog(&artists, &albums, &tracks, "   ").best.is_none());
+        assert!(search_catalog(&artists, &albums, &tracks, "   ")
+            .best
+            .is_none());
         let r_none = search_catalog(&artists, &albums, &tracks, "zzzznonexistent");
         assert!(r_none.best.is_none());
         assert!(r_none.tracks.is_empty());

@@ -22,6 +22,8 @@ export component FloatingMiniPlayer inherits Rectangle {
     height: max(62px, mini-row.preferred-height + 10px);
     border-radius: HarmoniaTheme.radius-lg;
     background: touch.pressed ? HarmoniaTheme.glass-card-hover-bg : HarmoniaTheme.glass-miniplayer-bg;
+    border-width: 1px;
+    border-color: HarmoniaTheme.border-subtle;
     backdrop-blur: HarmoniaTheme.blur-floating;
     inner-shadow-offset-y: 1px;
     inner-shadow-blur: 10px;
@@ -58,12 +60,12 @@ export component FloatingMiniPlayer inherits Rectangle {
             width: 44px;
             height: 44px;
             border-radius: HarmoniaTheme.radius-sm;
-            background: HarmoniaTheme.surface-card;
+            background: HarmoniaTheme.card-background;
             border-width: 1px;
-            border-color: root.playing ? HarmoniaTheme.accent-border : HarmoniaTheme.border-subtle;
+            border-color: root.playing ? HarmoniaTheme.accent-secondary : HarmoniaTheme.border-subtle;
             clip: true;
 
-            animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+            animate border-color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
 
             Image {
                 width: 100%;
@@ -133,7 +135,7 @@ export component FloatingMiniPlayer inherits Rectangle {
                     width: 19px;
                     height: 19px;
                     icon-color: root.queue-count > 0
-                        ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-active)
+                        ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                         : HarmoniaTheme.icon-secondary;
                 }
             }
@@ -162,30 +164,63 @@ export component FloatingMiniPlayer inherits Rectangle {
             width: 42px;
             height: 42px;
 
-            play-btn := TouchIconButton {
+            play-btn := Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                size: (play-btn.pressed && HarmoniaTheme.motion-enable-scale) ? 39px : 42px;
-                solid-accent: root.has-track;
-                enabled: root.has-track;
-                label: root.playing ? HarmoniaStrings.player_now_playing : HarmoniaStrings.play_now;
-                clicked => { root.toggle-play-pause(); }
+                width: (play-touch.pressed && root.has-track && HarmoniaTheme.motion-enable-scale) ? 39px : 42px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: !root.has-track ? HarmoniaTheme.glass-card-bg : HarmoniaTheme.button-bg;
+                border-width: play-focus.has-focus ? 1.5px : 1px;
+                border-color: !root.has-track
+                    ? HarmoniaTheme.border-subtle
+                    : (play-focus.has-focus ? HarmoniaTheme.accent-active : (root.playing ? HarmoniaTheme.accent-secondary : HarmoniaTheme.accent-border));
+                opacity: root.has-track ? (play-touch.pressed ? 0.88 : 1.0) : 0.48;
+                accessible-role: button;
+                accessible-label: root.playing ? HarmoniaStrings.player_now_playing : HarmoniaStrings.play_now;
+
                 animate width { duration: HarmoniaTheme.dur-press; easing: ease-out; }
                 animate height { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+                animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                animate border-color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
+                animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-out; }
+
+                play-focus := FocusScope {
+                    width: 100%;
+                    height: 100%;
+                    enabled: root.has-track;
+                    key-pressed(ev) => {
+                        if root.has-track && (ev.text == Key.Return || ev.text == " ") {
+                            root.toggle-play-pause();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                play-touch := TouchArea {
+                    enabled: root.has-track;
+                    mouse-cursor: root.has-track ? pointer : default;
+                    clicked => {
+                        if root.has-track {
+                            root.toggle-play-pause();
+                        }
+                    }
+                }
 
                 if root.playing: IconPause {
                     x: (parent.width - 18px) / 2;
                     y: (parent.height - 18px) / 2;
                     width: 18px;
                     height: 18px;
-                    icon-color: HarmoniaTheme.text-on-accent;
+                    icon-color: HarmoniaTheme.button-fg;
                 }
                 if !root.playing: IconPlay {
                     x: (parent.width - 18px) / 2 + 1px;
                     y: (parent.height - 18px) / 2;
                     width: 18px;
                     height: 18px;
-                    icon-color: root.has-track ? HarmoniaTheme.text-on-accent : HarmoniaTheme.text-disabled;
+                    icon-color: root.has-track ? HarmoniaTheme.button-fg : HarmoniaTheme.text-disabled;
                 }
             }
         }
@@ -231,7 +266,7 @@ export component FloatingMiniPlayer inherits Rectangle {
             height: 100%;
             border-radius: 1px;
             background: root.playing ? HarmoniaTheme.accent-primary : HarmoniaTheme.text-muted;
-            animate background { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+            animate background { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
         }
     }
 }

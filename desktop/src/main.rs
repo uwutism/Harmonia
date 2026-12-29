@@ -12,8 +12,9 @@ use harmonia_shared::artwork::{
 use harmonia_shared::i18n::SUPPORTED_LANGUAGES;
 use harmonia_shared::motion::MotionSpec;
 use harmonia_shared::theme::{
-    derive_theme_tokens, hsv_to_rgb, mix_rgb, rgb_to_hsv, AppearanceMode, CustomThemeConfig,
-    RgbColor, ThemeColorTarget, ThemeEditorState,
+    derive_theme_tokens, hsv_to_rgb, mix_rgb, parse_hsl_channels, rgb_to_hsl, rgb_to_hsv,
+    AppearanceMode, ContrastSeverity, CustomThemeConfig, RgbColor, ThemeColorSlot,
+    ThemeColorTarget, ThemeEditorState, ThemePreferences,
 };
 use harmonia_shared::{
     discover_lan_servers, merge_endpoints, resolve_server_endpoint, resolve_track_credit_pairs,
@@ -26,15 +27,17 @@ use slint::{ComponentHandle, LogicalSize, ModelRc, VecModel, WindowSize};
 
 #[cfg(feature = "embedded-server")]
 mod embedded_server;
-#[cfg(feature = "lite")]
-mod lite_library;
 mod folder_picker;
 mod i18n;
+#[cfg(feature = "lite")]
+mod lite_library;
 mod pairing;
 mod renderer;
 mod snapshot;
 mod streaming;
 mod sync;
+mod tailscale;
+mod window_chrome;
 
 use chrono::Utc;
 use i18n::{LibraryCounts, Locale, PairingState, StatusState};
@@ -278,9 +281,9 @@ mod app_window {
     slint::include_modules!();
 }
 use app_window::{
-    AlbumGroupItem, AlbumItem, App, ArtistCreditItem, ArtistItem, DeviceItem, DiscoveredServerItem,
-    HarmoniaStrings, HarmoniaTheme, LanguageOption, PendingRequestItem, PlaylistItem,
-    PlaylistTrackItem, QueueItem, ThemePaletteItem, TrackItem,
+    AlbumGroupItem, AlbumItem, App, ArtistCreditItem, ArtistItem, ContrastIssueItem, DeviceItem,
+    DiscoveredServerItem, HarmoniaStrings, HarmoniaTheme, LanguageOption, PendingRequestItem,
+    PlaylistItem, PlaylistTrackItem, QueueItem, ThemeColorSlotItem, ThemePaletteItem, TrackItem,
 };
 
 struct SharedState {
@@ -291,6 +294,9 @@ struct SharedState {
     server_id: Option<String>,
     server_name: String,
     endpoint_urls: Vec<String>,
+    server_advertised_endpoints: Vec<String>,
+    server_magic_dns: Option<String>,
+    tailscale_status: tailscale::LocalTailscaleStatus,
     discovered_servers: Vec<DiscoveredServer>,
     explicit_connect_target: Option<String>,
     devices_poll_ticks: u8,
@@ -451,9 +457,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     renderer::select_desktop_backend(&renderer_policy)?;
     let is_verify_mode = args.iter().any(|a| a == "--verify-screenshots");
     let auto_connect = args.iter().any(|a| a == "--auto-connect");
-    let no_keyring = is_verify_mode
-        || cfg!(feature = "lite")
-        || std::env::var("HARMONIA_NO_KEYRING").is_ok();
+    let no_keyring =
+        is_verify_mode || cfg!(feature = "lite") || std::env::var("HARMONIA_NO_KEYRING").is_ok();
     #[cfg(feature = "lite")]
     let prefs_path = if std::env::var_os("HARMONIA_PREFS_PATH").is_some() {
         i18n::default_prefs_path()
@@ -493,7 +498,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let blur_forced_off = args.iter().any(|a| a == "--noblur")
         || std::env::var("HARMONIA_BLUR").as_deref() == Ok("0")
-        || matches!(renderer_policy, renderer::RendererPolicy::RequireSkiaSoftware);
+        || matches!(
+            renderer_policy,
+            renderer::RendererPolicy::RequireSkiaSoftware
+        );
     let mut initial_theme_editor = ThemeEditorState::new(initial_theme_prefs);
     if !is_verify_mode {
         let effective = initial_theme_editor.effective_theme(os_prefers_dark);
@@ -536,18 +544,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         initial_token,
         initial_server_id,
         initial_endpoints,
+        initial_server_advertised_endpoints,
         has_auto_reconnect_creds,
         initial_status_state,
     ) = match &embedded_server {
         Ok(Some(srv)) => {
             let local_url = srv.local_url();
             let pairing_url = srv.remote_url().unwrap_or("").to_string();
+            let advertised = srv.remote_urls().to_vec();
             (
                 local_url.clone(),
                 pairing_url,
                 srv.operator_token().to_string(),
                 Some(srv.server_id().to_string()),
-                vec![local_url],
+                merge_endpoints(&local_url, &advertised, &[]),
+                advertised,
                 true,
                 StatusState::Offline,
             )
@@ -557,6 +568,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             String::new(),
             String::new(),
             None,
+            Vec::new(),
             Vec::new(),
             false,
             StatusState::EmbeddedServerError(err.clone()),
@@ -581,6 +593,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 initial_token,
                 None,
                 Vec::new(),
+                Vec::new(),
                 false,
                 StatusState::Offline,
             )
@@ -594,6 +607,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         initial_token,
         initial_server_id,
         initial_endpoints,
+        initial_server_advertised_endpoints,
         has_auto_reconnect_creds,
         initial_status_state,
     ) = {
@@ -653,6 +667,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             initial_token,
             initial_server_id,
             initial_endpoints,
+            Vec::new(),
             has_auto_reconnect_creds,
             StatusState::Offline,
         )
@@ -664,6 +679,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         initial_token,
         initial_server_id,
         initial_endpoints,
+        initial_server_advertised_endpoints,
         has_auto_reconnect_creds,
         initial_status_state,
     ) = (
@@ -671,6 +687,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         String::new(),
         String::new(),
         None,
+        Vec::new(),
         Vec::new(),
         false,
         StatusState::Offline,
@@ -713,6 +730,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         server_id: initial_server_id,
         server_name: String::new(),
         endpoint_urls: initial_endpoints,
+        server_advertised_endpoints: initial_server_advertised_endpoints,
+        server_magic_dns: None,
+        tailscale_status: tailscale::LocalTailscaleStatus::default(),
         discovered_servers: Vec::new(),
         explicit_connect_target: None,
         devices_poll_ticks: 0,
@@ -832,9 +852,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sync_languages_ui(&app);
         apply_localization(&app, &s);
         sync_theme_ui(&app, &s, true, true);
+        sync_tailscale_ui(&app, &s);
         sync_pairing_warning_ui(&app, &s);
         sync_approval_handoff_ui(&app, &s);
         sync_library_folder_ui(&app, &s);
+    }
+
+    #[cfg(not(feature = "lite"))]
+    {
+        let (rt, weak_ts, state_ts) = (
+            state.lock().unwrap().runtime.clone(),
+            app.as_weak(),
+            state.clone(),
+        );
+        rt.spawn(async move {
+            let status = tokio::task::spawn_blocking(tailscale::probe_local_status)
+                .await
+                .unwrap_or_default();
+            let _ = weak_ts.upgrade_in_event_loop(move |app| {
+                let mut s = state_ts.lock().unwrap();
+                s.tailscale_status = status;
+                sync_tailscale_ui(&app, &s);
+                sync_pairing_warning_ui(&app, &s);
+            });
+        });
     }
 
     if args.iter().any(|a| a == "--poc") {
@@ -891,25 +932,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // ---- Edition Badge & Custom Title Bar Controls ----
+    app.set_edition_badge(
+        if cfg!(feature = "lite") {
+            "Lite"
+        } else if cfg!(feature = "embedded-server") {
+            "Server"
+        } else {
+            ""
+        }
+        .into(),
+    );
+    app.on_window_minimize(|| {
+        window_chrome::minimize();
+    });
+    app.on_window_maximize(|| {
+        window_chrome::toggle_maximize();
+    });
+    app.on_window_close(|| {
+        window_chrome::close();
+    });
+
     // ---- Theme & Palette Studio ----
     {
         let state = state.clone();
         let weak = weak.clone();
         app.on_set_appearance_mode(move |raw_mode| {
             let mode = AppearanceMode::from_str_lossy(raw_mode.as_str());
-            let (prefs, path) = {
+            let (prefs, path, rt) = {
                 let mut s = state.lock().unwrap();
                 s.theme_ui.error.clear();
                 let os_dark = s.theme_ui.os_prefers_dark;
                 (
                     s.theme_ui.editor.set_appearance_mode(mode, os_dark),
                     s.prefs_path.clone(),
+                    s.runtime.clone(),
                 )
             };
-            if let Some(ref p) = path {
-                if let Err(e) = i18n::save_theme_prefs(p, &prefs) {
-                    eprintln!("Failed to persist appearance mode: {}", e);
-                }
+            if let Some(p) = path {
+                spawn_persist_theme_prefs(rt, p, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -926,17 +987,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "off" | "false" => Some(false),
                 _ => None,
             };
-            let (prefs, path) = {
+            let (prefs, path, rt) = {
                 let mut s = state.lock().unwrap();
                 (
                     s.theme_ui.editor.set_reduced_motion_override(override_opt),
                     s.prefs_path.clone(),
+                    s.runtime.clone(),
                 )
             };
-            if let Some(ref p) = path {
-                if let Err(e) = i18n::save_theme_prefs(p, &prefs) {
-                    eprintln!("Failed to persist reduced-motion preference: {}", e);
-                }
+            if let Some(p) = path {
+                spawn_persist_theme_prefs(rt, p, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -952,6 +1012,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {
                 let mut s = state.lock().unwrap();
                 s.theme_ui.editor.target = target;
+                let slot = match target {
+                    ThemeColorTarget::Accent => ThemeColorSlot::AccentPrimary,
+                    ThemeColorTarget::Background => ThemeColorSlot::BgMain,
+                };
+                s.theme_ui.editor.select_slot(slot);
+                s.theme_ui.error.clear();
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, true, true);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_slot_selected(move |raw_slot| {
+            let slot = ThemeColorSlot::from_str_lossy(raw_slot.as_str());
+            {
+                let mut s = state.lock().unwrap();
+                s.theme_ui.editor.select_slot(slot);
                 s.theme_ui.error.clear();
             }
             if let Some(app_now) = weak.upgrade() {
@@ -966,13 +1047,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.on_theme_hsv_changed(move |h, sv_s, v| {
             {
                 let mut s = state.lock().unwrap();
-                let loc = s.locale;
-                match s.theme_ui.editor.apply_hsv(h, sv_s, v) {
-                    Ok(()) => s.theme_ui.error.clear(),
-                    Err(e) => {
-                        s.theme_ui.error = i18n::format_theme_validation_error(loc, &e).to_string();
-                    }
-                }
+                let _report = s.theme_ui.editor.apply_slot_hsv(h, sv_s, v);
+                s.theme_ui.error.clear();
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -987,8 +1063,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let applied = {
                 let mut s = state.lock().unwrap();
                 let loc = s.locale;
-                match s.theme_ui.editor.apply_hex(hex.as_str()) {
-                    Ok(()) => {
+                match s.theme_ui.editor.apply_slot_hex(hex.as_str()) {
+                    Ok(_report) => {
                         s.theme_ui.error.clear();
                         true
                     }
@@ -1011,8 +1087,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let applied = {
                 let mut s = state.lock().unwrap();
                 let loc = s.locale;
-                match s.theme_ui.editor.apply_rgb(r.as_str(), g.as_str(), b.as_str()) {
-                    Ok(()) => {
+                match s
+                    .theme_ui
+                    .editor
+                    .apply_slot_rgb(r.as_str(), g.as_str(), b.as_str())
+                {
+                    Ok(_report) => {
                         s.theme_ui.error.clear();
                         true
                     }
@@ -1031,6 +1111,93 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let state = state.clone();
         let weak = weak.clone();
+        app.on_theme_hsl_submitted(move |h, sat, l| {
+            let applied = {
+                let mut s = state.lock().unwrap();
+                let loc = s.locale;
+                match parse_hsl_channels(h.as_str(), sat.as_str(), l.as_str()) {
+                    Ok(rgb) => {
+                        let _report = s.theme_ui.editor.apply_slot_color(rgb);
+                        s.theme_ui.error.clear();
+                        true
+                    }
+                    Err(e) => {
+                        s.theme_ui.error = i18n::format_theme_validation_error(loc, &e).to_string();
+                        false
+                    }
+                }
+            };
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, applied, applied);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_reset_slot(move || {
+            {
+                let mut s = state.lock().unwrap();
+                s.theme_ui.editor.reset_active_slot();
+                s.theme_ui.error.clear();
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, true, true);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_preview_contrast(move |raw_slot| {
+            let slot = ThemeColorSlot::from_str_lossy(raw_slot.as_str());
+            {
+                let mut s = state.lock().unwrap();
+                s.theme_ui.editor.preview_contrast_suggestion(slot);
+                s.theme_ui.error.clear();
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, true, true);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_apply_contrast(move |raw_slot| {
+            let slot = ThemeColorSlot::from_str_lossy(raw_slot.as_str());
+            {
+                let mut s = state.lock().unwrap();
+                s.theme_ui.editor.apply_contrast_suggestion(slot);
+                s.theme_ui.error.clear();
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, true, true);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_keep_colors(move || {
+            {
+                let mut s = state.lock().unwrap();
+                s.theme_ui.editor.acknowledge_low_contrast();
+                s.theme_ui.error.clear();
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, false, false);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
         app.on_theme_save(move || {
             let save_res = {
                 let mut s = state.lock().unwrap();
@@ -1038,7 +1205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match s.theme_ui.editor.commit_preview() {
                     Ok(prefs) => {
                         s.theme_ui.error.clear();
-                        Ok((prefs, s.prefs_path.clone()))
+                        Ok((prefs, s.prefs_path.clone(), s.runtime.clone()))
                     }
                     Err(e) => {
                         s.theme_ui.error = i18n::format_theme_validation_error(loc, &e).to_string();
@@ -1046,10 +1213,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             };
-            if let Ok((prefs, Some(path))) = save_res {
-                if let Err(e) = i18n::save_theme_prefs(&path, &prefs) {
-                    eprintln!("Failed to persist theme preferences: {}", e);
-                }
+            if let Ok((prefs, Some(path), rt)) = save_res {
+                spawn_persist_theme_prefs(rt, path, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -1076,15 +1241,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = weak.clone();
         app.on_theme_reset_default(move || {
-            let (prefs, path) = {
+            let (prefs, path, rt) = {
                 let mut s = state.lock().unwrap();
                 s.theme_ui.error.clear();
-                (s.theme_ui.editor.reset_default(), s.prefs_path.clone())
+                (
+                    s.theme_ui.editor.reset_default(),
+                    s.prefs_path.clone(),
+                    s.runtime.clone(),
+                )
             };
-            if let Some(ref p) = path {
-                if let Err(e) = i18n::save_theme_prefs(p, &prefs) {
-                    eprintln!("Failed to persist default theme: {}", e);
-                }
+            if let Some(p) = path {
+                spawn_persist_theme_prefs(rt, p, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -1096,15 +1263,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = weak.clone();
         app.on_theme_select_palette(move |id| {
-            let (saved, path) = {
+            let (saved, path, rt) = {
                 let mut s = state.lock().unwrap();
                 s.theme_ui.error.clear();
-                (s.theme_ui.editor.select_palette(id.as_str()), s.prefs_path.clone())
+                (
+                    s.theme_ui.editor.select_palette(id.as_str()),
+                    s.prefs_path.clone(),
+                    s.runtime.clone(),
+                )
             };
-            if let (Some(prefs), Some(ref p)) = (saved, path) {
-                if let Err(e) = i18n::save_theme_prefs(p, &prefs) {
-                    eprintln!("Failed to persist selected theme palette: {}", e);
-                }
+            if let (Some(prefs), Some(p)) = (saved, path) {
+                spawn_persist_theme_prefs(rt, p, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -1122,7 +1291,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match s.theme_ui.editor.save_custom_palette(name.as_str()) {
                     Ok(prefs) => {
                         s.theme_ui.error.clear();
-                        Ok((prefs, s.prefs_path.clone()))
+                        Ok((prefs, s.prefs_path.clone(), s.runtime.clone()))
                     }
                     Err(e) => {
                         s.theme_ui.error = i18n::format_theme_validation_error(loc, &e).to_string();
@@ -1131,10 +1300,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             };
             let saved_ok = save_res.is_ok();
-            if let Ok((prefs, Some(path))) = save_res {
-                if let Err(e) = i18n::save_theme_prefs(&path, &prefs) {
-                    eprintln!("Failed to persist custom theme palette: {}", e);
-                }
+            if let Ok((prefs, Some(path), rt)) = save_res {
+                spawn_persist_theme_prefs(rt, path, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 if saved_ok {
@@ -1148,16 +1315,82 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let state = state.clone();
         let weak = weak.clone();
-        app.on_theme_delete_palette(move |id| {
-            let (prefs, path) = {
+        app.on_theme_rename_palette(move |id, new_name| {
+            let save_res = {
+                let mut s = state.lock().unwrap();
+                let trimmed = new_name.trim();
+                if trimmed.is_empty() {
+                    Err(())
+                } else {
+                    s.theme_ui.error.clear();
+                    Ok((
+                        s.theme_ui
+                            .editor
+                            .rename_custom_palette(id.as_str(), trimmed),
+                        s.prefs_path.clone(),
+                        s.runtime.clone(),
+                    ))
+                }
+            };
+            if let Ok((Some(prefs), Some(path), rt)) = save_res {
+                spawn_persist_theme_prefs(rt, path, prefs);
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, false, false);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_duplicate_palette(move |id| {
+            let (saved, path, rt) = {
                 let mut s = state.lock().unwrap();
                 s.theme_ui.error.clear();
-                (s.theme_ui.editor.delete_custom_palette(id.as_str()), s.prefs_path.clone())
+                let copy_label = match s.locale {
+                    Locale::Ru => " (копия)",
+                    Locale::En => " (Copy)",
+                };
+                let base_name = s
+                    .theme_ui
+                    .editor
+                    .all_palettes()
+                    .into_iter()
+                    .find(|(p, _)| p.id == id.as_str())
+                    .map(|(p, _)| p.name)
+                    .unwrap_or_else(|| "Custom".to_string());
+                let new_name = format!("{}{}", base_name, copy_label);
+                (
+                    s.theme_ui.editor.duplicate_palette(id.as_str(), &new_name),
+                    s.prefs_path.clone(),
+                    s.runtime.clone(),
+                )
             };
-            if let Some(ref p) = path {
-                if let Err(e) = i18n::save_theme_prefs(p, &prefs) {
-                    eprintln!("Failed to persist deleted theme palette: {}", e);
-                }
+            if let (Some(prefs), Some(p)) = (saved, path) {
+                spawn_persist_theme_prefs(rt, p, prefs);
+            }
+            if let Some(app_now) = weak.upgrade() {
+                let s = state.lock().unwrap();
+                sync_theme_ui(&app_now, &s, true, true);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_theme_delete_palette(move |id| {
+            let (prefs, path, rt) = {
+                let mut s = state.lock().unwrap();
+                s.theme_ui.error.clear();
+                (
+                    s.theme_ui.editor.delete_custom_palette(id.as_str()),
+                    s.prefs_path.clone(),
+                    s.runtime.clone(),
+                )
+            };
+            if let Some(p) = path {
+                spawn_persist_theme_prefs(rt, p, prefs);
             }
             if let Some(app_now) = weak.upgrade() {
                 let s = state.lock().unwrap();
@@ -1765,7 +1998,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = weak.clone();
         app.on_add_track_to_selected_playlist(move |playlist_id| {
-            add_track_to_playlist_async(state.clone(), weak.clone(), playlist_id.to_string(), false);
+            add_track_to_playlist_async(
+                state.clone(),
+                weak.clone(),
+                playlist_id.to_string(),
+                false,
+            );
         });
     }
 
@@ -1784,8 +2022,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if s.playlist_ui.add_target_track_id.is_none() {
                         return;
                     }
-                    let created =
-                        lite_library::create_playlist(&mut s.lite_playlists, &name, None);
+                    let created = lite_library::create_playlist(&mut s.lite_playlists, &name, None);
                     let data_dir = s.lite_data_dir.clone();
                     let _ = lite_library::save_playlists(&data_dir, &s.lite_playlists);
                     let pid_str = created.id.to_string();
@@ -1884,7 +2121,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let s = state.lock().unwrap();
                 (
                     s.runtime.clone(),
-                    i18n::ui_copy(s.locale).playlist_choose_image_btn.to_string(),
+                    i18n::ui_copy(s.locale)
+                        .playlist_choose_image_btn
+                        .to_string(),
                     s.locale,
                 )
             };
@@ -1898,7 +2137,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 enum PickOutcome {
                     Cancelled,
                     Error(String),
-                    Loaded(slint::SharedPixelBuffer<slint::Rgba8Pixel>, u32, u32, Vec<u8>),
+                    Loaded(
+                        slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+                        u32,
+                        u32,
+                        Vec<u8>,
+                    ),
                 }
 
                 let outcome = tokio::task::spawn_blocking(move || {
@@ -2135,13 +2379,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let len = png_bytes.len() as u64;
                         let _ = weak_bg.upgrade_in_event_loop(move |app| {
                             let mut s = state_bg.lock().unwrap();
-                            record_playlist_artwork_file(
-                                &mut s,
-                                pid_str,
-                                stamp,
-                                local_path,
-                                len,
-                            );
+                            record_playlist_artwork_file(&mut s, pid_str, stamp, local_path, len);
                             upsert_playlist_summary(&mut s, updated);
                             s.playlist_ui.crop_source_rgba.clear();
                             app.set_playlist_crop_busy(false);
@@ -2377,6 +2615,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let tracks_res = client.tracks().await;
                     let devices_res = client.devices().await;
                     let pending_res = client.pending_pairing_requests().await;
+                    let net_eps_res = client.network_endpoints().await;
 
                     if let Err(err) = &albums_res {
                         let msg = err.to_string();
@@ -2428,6 +2667,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         s.clear_search();
                         s.devices = devices;
                         s.pending_requests = pending;
+                        if let Ok(net_info) = net_eps_res {
+                            let all_urls: Vec<String> =
+                                net_info.endpoints.iter().map(|ep| ep.url.clone()).collect();
+                            let merged =
+                                merge_endpoints(&resolved_url, &s.endpoint_urls, &all_urls);
+                            s.endpoint_urls = merged.clone();
+                            s.server_advertised_endpoints = all_urls
+                                .into_iter()
+                                .filter(|u| !pairing::is_loopback_url(u))
+                                .collect();
+                            s.server_magic_dns = net_info.magic_dns.clone();
+                            if let Some(ref prefs) = s.prefs_path {
+                                let _ = i18n::save_endpoint_urls(prefs, &merged);
+                            }
+                        }
                         s.library_counts = Some(counts);
                         if let Some(rev) = initial_revision {
                             s.revision_tracker.set_revision(rev);
@@ -2436,7 +2690,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             s.lib_ui.apply_server_folder_config(&cfg);
                             if !s.lib_ui.library_folder_dirty {
                                 if let Some(ref prefs) = s.prefs_path {
-                                    let _ = i18n::save_library_folder_path(prefs, &cfg.selected_dir);
+                                    let _ =
+                                        i18n::save_library_folder_path(prefs, &cfg.selected_dir);
                                 }
                             }
                         }
@@ -2517,11 +2772,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let state_bg = state.clone();
             let weak_bg = weak.clone();
             rt.spawn(async move {
-                let extra = if current_url.trim().is_empty() {
+                let ts_status = tokio::task::spawn_blocking(tailscale::probe_local_status)
+                    .await
+                    .unwrap_or_default();
+                let mut extra = if current_url.trim().is_empty() {
                     Vec::new()
                 } else {
                     vec![current_url]
                 };
+                for cand in tailscale::peer_candidate_urls(&ts_status, &[8083, 8085]) {
+                    if !extra.contains(&cand) {
+                        extra.push(cand);
+                    }
+                }
                 let found = discover_lan_servers(
                     Duration::from_millis(950),
                     DISCOVERY_DEFAULT_PORT,
@@ -2531,24 +2794,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = weak_bg.upgrade_in_event_loop(move |app| {
                     let items: Vec<DiscoveredServerItem> = found
                         .iter()
-                        .map(|srv| DiscoveredServerItem {
-                            server_id: srv.server_id.clone().into(),
-                            server_name: srv.server_name.clone().into(),
-                            primary_url: srv.primary_url.clone().into(),
-                            endpoints_label: srv.endpoints.join(" · ").into(),
+                        .map(|srv| {
+                            let has_ts = srv
+                                .endpoints
+                                .iter()
+                                .any(|u| harmonia_shared::is_tailscale_url(u));
+                            let has_lan = srv.endpoints.iter().any(|u| {
+                                matches!(
+                                    harmonia_shared::classify_endpoint_kind(u),
+                                    harmonia_shared::EndpointKind::Lan
+                                )
+                            });
+                            let tag = match (has_lan, has_ts) {
+                                (true, true) => "LAN · Tailscale",
+                                (false, true) => "Tailscale",
+                                (true, false) => "LAN",
+                                (false, false) => "",
+                            };
+                            let label = if tag.is_empty() {
+                                srv.endpoints.join(" · ")
+                            } else if srv.endpoints.is_empty() {
+                                tag.to_string()
+                            } else {
+                                format!("{} · {}", tag, srv.endpoints.join(" · "))
+                            };
+                            DiscoveredServerItem {
+                                server_id: srv.server_id.clone().into(),
+                                server_name: srv.server_name.clone().into(),
+                                primary_url: srv.primary_url.clone().into(),
+                                endpoints_label: label.into(),
+                            }
                         })
                         .collect();
                     let locale = {
                         let mut s = state_bg.lock().unwrap();
+                        s.tailscale_status = ts_status;
                         s.discovered_servers = found;
+                        sync_tailscale_ui(&app, &s);
+                        sync_pairing_warning_ui(&app, &s);
                         s.locale
                     };
                     let status = if items.is_empty() {
                         match locale {
                             Locale::Ru => {
-                                "Серверы в локальной сети не найдены. Укажите адрес вручную."
+                                "Серверы в LAN / Tailscale не найдены. Укажите адрес вручную."
                             }
-                            Locale::En => "No LAN servers found. Enter server address manually.",
+                            Locale::En => {
+                                "No LAN / Tailscale servers found. Enter server address manually."
+                            }
                         }
                         .to_string()
                     } else {
@@ -2641,6 +2934,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    {
+        let state = state.clone();
+        let weak = weak.clone();
+        app.on_refresh_tailscale(move || {
+            let (rt, weak_bg, state_bg) = (
+                state.lock().unwrap().runtime.clone(),
+                weak.clone(),
+                state.clone(),
+            );
+            rt.spawn(async move {
+                let status = tokio::task::spawn_blocking(tailscale::probe_local_status)
+                    .await
+                    .unwrap_or_default();
+                let _ = weak_bg.upgrade_in_event_loop(move |app| {
+                    let mut s = state_bg.lock().unwrap();
+                    s.tailscale_status = status;
+                    sync_tailscale_ui(&app, &s);
+                    sync_pairing_warning_ui(&app, &s);
+                });
+            });
+        });
+    }
+
+    {
+        let state = state.clone();
+        app.on_tailscale_action(move || {
+            let (rt, installed) = {
+                let s = state.lock().unwrap();
+                (s.runtime.clone(), s.tailscale_status.installed)
+            };
+            rt.spawn(async move {
+                let _ =
+                    tokio::task::spawn_blocking(move || tailscale::launch_or_connect(installed))
+                        .await;
+            });
+        });
+    }
+
+    {
+        let state = state.clone();
+        app.on_copy_tailscale_address(move || {
+            let addr = {
+                let s = state.lock().unwrap();
+                s.tailscale_status
+                    .preferred_address()
+                    .or(s.server_magic_dns.as_deref())
+                    .map(ToString::to_string)
+            };
+            if let Some(addr) = addr {
+                if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                    let _ = clipboard.set_text(addr);
+                }
+            }
+        });
+    }
+
     // ---- Refresh Library ----
     {
         let state = state.clone();
@@ -2702,7 +3051,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return;
                 }
                 s.lib_ui.library_folder_picking = true;
-                let title = i18n::ui_copy(s.locale).settings_folder_picker_title.to_string();
+                let title = i18n::ui_copy(s.locale)
+                    .settings_folder_picker_title
+                    .to_string();
                 let init = if !s.lib_ui.library_selected_dir.trim().is_empty() {
                     Some(PathBuf::from(&s.lib_ui.library_selected_dir))
                 } else if !s.lib_ui.library_indexed_dir.trim().is_empty() {
@@ -2798,17 +3149,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // ---- Search ----
+    // ---- Search (local-first, 160ms debounced remote, generation-guarded) ----
     {
         let state = state.clone();
         let weak = weak.clone();
+        let search_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let search_debounce_timer = std::rc::Rc::new(slint::Timer::default());
         app.on_search(move || {
             let Some(app_now) = weak.upgrade() else {
                 return;
             };
             let query = app_now.get_search_query().trim().to_string();
+            let gen = search_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            search_debounce_timer.stop();
 
             if query.is_empty() {
+                app_now.set_is_loading(false);
                 let mut s = state.lock().unwrap();
                 s.clear_search();
                 sync_search_models(&app_now, &s);
@@ -2816,56 +3172,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
 
-            let client_opt = state.lock().unwrap().api_client();
-            let Some(client) = client_opt else {
-                // Offline entity-aware catalog search using the exact shared search engine.
+            // Immediate local-first catalog filter so typing feels instantaneous.
+            let has_client = {
                 let mut s = state.lock().unwrap();
                 let resp = search_catalog(&s.artists, &s.albums, &s.tracks, &query);
-                s.apply_search_response(query, resp, true);
+                let has_c = s.api_client().is_some();
+                s.apply_search_response(query.clone(), resp, !has_c);
                 sync_search_models(&app_now, &s);
                 sync_subtitles(&app_now, &s);
-                return;
+                has_c
             };
-            app_now.set_is_loading(true);
 
-            let state = state.clone();
-            let weak = weak.clone();
-            let rt = state.lock().unwrap().runtime.clone();
-            rt.spawn(async move {
-                let res = client.search_catalog(&query).await;
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    app.set_is_loading(false);
-                    match res {
-                        Ok(found) => {
-                            let mut s = state.lock().unwrap();
-                            s.apply_search_response(query, found, false);
-                            sync_search_models(&app, &s);
-                            sync_subtitles(&app, &s);
-                        }
-                        Err(e) => {
-                            let mut s = state.lock().unwrap();
-                            let local = search_catalog(&s.artists, &s.albums, &s.tracks, &query);
-                            let has_local = local.best.is_some()
-                                || !local.tracks.is_empty()
-                                || !local.albums.is_empty()
-                                || !local.artists.is_empty();
-                            if has_local || s.last_search_query != query {
-                                s.apply_search_response(query, local, true);
-                            } else {
-                                s.last_search_query = query;
-                                s.search_offline_fallback = true;
-                            }
-                            sync_search_models(&app, &s);
-                            sync_subtitles(&app, &s);
-                            set_status(
-                                &app,
-                                &mut s,
-                                StatusState::SearchOfflineFallback(e.to_string()),
-                            );
-                        }
+            if !has_client {
+                app_now.set_is_loading(false);
+                return;
+            }
+
+            let state_deb = state.clone();
+            let weak_deb = weak.clone();
+            let gen_ref = search_generation.clone();
+            search_debounce_timer.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_millis(160),
+                move || {
+                    if gen_ref.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                        return;
                     }
-                });
-            });
+                    if let Some(app_deb) = weak_deb.upgrade() {
+                        app_deb.set_is_loading(true);
+                    }
+                    let Some(client) = state_deb.lock().unwrap().api_client() else {
+                        if let Some(app_deb) = weak_deb.upgrade() {
+                            app_deb.set_is_loading(false);
+                        }
+                        return;
+                    };
+                    let rt = state_deb.lock().unwrap().runtime.clone();
+                    let query = query.clone();
+                    let state_bg = state_deb.clone();
+                    let weak_bg = weak_deb.clone();
+                    let gen_bg = gen_ref.clone();
+                    rt.spawn(async move {
+                        let res = client.search_catalog(&query).await;
+                        if gen_bg.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                            return;
+                        }
+                        let _ = weak_bg.upgrade_in_event_loop(move |app| {
+                            if gen_bg.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                                return;
+                            }
+                            app.set_is_loading(false);
+                            match res {
+                                Ok(found) => {
+                                    let mut s = state_bg.lock().unwrap();
+                                    s.apply_search_response(query, found, false);
+                                    sync_search_models(&app, &s);
+                                    sync_subtitles(&app, &s);
+                                }
+                                Err(e) => {
+                                    let mut s = state_bg.lock().unwrap();
+                                    let local =
+                                        search_catalog(&s.artists, &s.albums, &s.tracks, &query);
+                                    let has_local = local.best.is_some()
+                                        || !local.tracks.is_empty()
+                                        || !local.albums.is_empty()
+                                        || !local.artists.is_empty();
+                                    if has_local || s.last_search_query != query {
+                                        s.apply_search_response(query, local, true);
+                                    } else {
+                                        s.last_search_query = query;
+                                        s.search_offline_fallback = true;
+                                    }
+                                    sync_search_models(&app, &s);
+                                    sync_subtitles(&app, &s);
+                                    set_status(
+                                        &app,
+                                        &mut s,
+                                        StatusState::SearchOfflineFallback(e.to_string()),
+                                    );
+                                }
+                            }
+                        });
+                    });
+                },
+            );
         });
     }
 
@@ -3226,16 +3616,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = weak.clone();
         app.on_shuffle_toggled(move || {
-            let (shuffle, repeat_mode, prefs_path) = {
+            let (shuffle, repeat_mode, prefs_path, rt) = {
                 let mut s = state.lock().unwrap();
                 s.shuffle = !s.shuffle;
                 s.shuffle_remaining.clear();
-                (s.shuffle, s.repeat_mode, s.prefs_path.clone())
+                (
+                    s.shuffle,
+                    s.repeat_mode,
+                    s.prefs_path.clone(),
+                    s.runtime.clone(),
+                )
             };
-            if let Some(ref path) = prefs_path {
-                if let Err(e) = i18n::save_playback_prefs(path, shuffle, repeat_mode) {
-                    eprintln!("Failed to persist shuffle preference: {}", e);
-                }
+            if let Some(path) = prefs_path {
+                spawn_persist_playback_prefs(rt, path, shuffle, repeat_mode);
             }
             if let Some(app_now) = weak.upgrade() {
                 app_now.set_shuffle_enabled(shuffle);
@@ -3246,7 +3639,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = weak.clone();
         app.on_repeat_toggled(move || {
-            let (repeat_mode, shuffle, prefs_path) = {
+            let (repeat_mode, shuffle, prefs_path, rt) = {
                 let mut s = state.lock().unwrap();
                 s.repeat_mode = match s.repeat_mode {
                     RepeatMode::Off => RepeatMode::Track,
@@ -3255,12 +3648,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 s.repeat_album_id = None;
                 s.shuffle_remaining.clear();
-                (s.repeat_mode, s.shuffle, s.prefs_path.clone())
+                (
+                    s.repeat_mode,
+                    s.shuffle,
+                    s.prefs_path.clone(),
+                    s.runtime.clone(),
+                )
             };
-            if let Some(ref path) = prefs_path {
-                if let Err(e) = i18n::save_playback_prefs(path, shuffle, repeat_mode) {
-                    eprintln!("Failed to persist repeat preference: {}", e);
-                }
+            if let Some(path) = prefs_path {
+                spawn_persist_playback_prefs(rt, path, shuffle, repeat_mode);
             }
             if let Some(app_now) = weak.upgrade() {
                 app_now.set_repeat_mode(repeat_mode_label(repeat_mode).into());
@@ -3497,7 +3893,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let year = app_now.get_meta_year().to_string();
             let genre = app_now.get_meta_genre().to_string();
             let diff = if let Some(ref base) = s.lib_ui.meta_baseline {
-                format_metadata_diff_summary(s.locale, base, &title, &artists, &album, &year, &genre)
+                format_metadata_diff_summary(
+                    s.locale, base, &title, &artists, &album, &year, &genre,
+                )
             } else {
                 String::new()
             };
@@ -3582,7 +3980,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 if let Some(ref cur) = s.current_track {
                                     if cur.id == updated.track.track.id {
                                         s.current_track = Some(updated.track.track.clone());
-                                        app.set_current_track(updated.track.track.title.clone().into());
+                                        app.set_current_track(
+                                            updated.track.track.title.clone().into(),
+                                        );
                                         app.set_current_artist(new_artist_label.clone().into());
                                         sync_current_player_nav(&app, &s);
                                     }
@@ -3725,16 +4125,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = weak.clone();
         app.on_start_pairing(move || {
-            let (client_opt, desktop_url, advertised_url, locale) = {
+            let (client_opt, desktop_url, advertised_url, server_eps, local_ts, locale) = {
                 let mut s = state.lock().unwrap();
                 // New pairing operation clears any previous ephemeral approval secret.
                 s.approval_handoff.clear();
+                let http_port = url::Url::parse(&s.server_url)
+                    .ok()
+                    .and_then(|u| u.port())
+                    .unwrap_or(8083);
+                let ts_pair = if s.tailscale_status.connected {
+                    s.tailscale_status
+                        .preferred_address()
+                        .map(|addr| (addr.to_string(), http_port))
+                } else {
+                    None
+                };
                 (
                     s.api_client(),
                     s.server_url.clone(),
                     weak.upgrade()
                         .map(|a| a.get_pairing_server_url().trim().to_string())
                         .unwrap_or_else(|| s.pairing_server_url.clone()),
+                    s.server_advertised_endpoints.clone(),
+                    ts_pair,
                     s.locale,
                 )
             };
@@ -3758,29 +4171,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             };
 
-            let qr_server_url =
-                match pairing::resolve_pairing_qr_url(&advertised_url, &desktop_url, locale) {
-                    Ok(u) => u,
-                    Err(url_err) => {
-                        if let Some(app) = weak.upgrade() {
-                            let mut s = state.lock().unwrap();
-                            s.active_qr_uri = None;
-                            app.set_show_qr(false);
-                            let p_state = match url_err {
-                                pairing::UrlValidationError::LoopbackNotReachable(_) => {
-                                    PairingState::LoopbackQrBlocked
-                                }
-                                pairing::UrlValidationError::UnsupportedTls(_) => {
-                                    PairingState::UnsupportedTls
-                                }
-                                other => PairingState::QrError(other.message().to_string()),
-                            };
-                            set_pairing(&app, &mut s, p_state);
-                            sync_pairing_warning_ui(&app, &s);
-                        }
-                        return;
+            let (qr_server_url, qr_endpoints) = match pairing::resolve_pairing_qr_endpoints(
+                &advertised_url,
+                &desktop_url,
+                &server_eps,
+                local_ts.as_ref().map(|(a, p)| (a.as_str(), *p)),
+                locale,
+            ) {
+                Ok(pair) => pair,
+                Err(url_err) => {
+                    if let Some(app) = weak.upgrade() {
+                        let mut s = state.lock().unwrap();
+                        s.active_qr_uri = None;
+                        app.set_show_qr(false);
+                        let p_state = match url_err {
+                            pairing::UrlValidationError::LoopbackNotReachable(_) => {
+                                PairingState::LoopbackQrBlocked
+                            }
+                            pairing::UrlValidationError::UnsupportedTls(_) => {
+                                PairingState::UnsupportedTls
+                            }
+                            other => PairingState::QrError(other.message().to_string()),
+                        };
+                        set_pairing(&app, &mut s, p_state);
+                        sync_pairing_warning_ui(&app, &s);
                     }
-                };
+                    return;
+                }
+            };
 
             let state = state.clone();
             let weak = weak.clone();
@@ -3798,6 +4216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 pairing_id: session.pairing_id.clone(),
                                 pairing_code: session.pairing_code.clone(),
                                 expires_at: session.expires_at.clone(),
+                                endpoints: qr_endpoints,
                             };
                             let scale_factor = app.window().scale_factor();
                             let qr_res =
@@ -4171,17 +4590,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 if should_poll_os {
                     let mut s = state.lock().unwrap();
-                    let next_dark = if s.theme_ui.editor.prefs.appearance_mode == AppearanceMode::System {
-                        detect_os_prefers_dark()
-                    } else {
-                        s.theme_ui.os_prefers_dark
-                    };
+                    let next_dark =
+                        if s.theme_ui.editor.prefs.appearance_mode == AppearanceMode::System {
+                            detect_os_prefers_dark()
+                        } else {
+                            s.theme_ui.os_prefers_dark
+                        };
                     let next_rm = if s.theme_ui.editor.prefs.reduced_motion_override.is_none() {
                         detect_os_reduced_motion()
                     } else {
                         s.theme_ui.os_reduced_motion
                     };
-                    if next_dark != s.theme_ui.os_prefers_dark || next_rm != s.theme_ui.os_reduced_motion {
+                    if next_dark != s.theme_ui.os_prefers_dark
+                        || next_rm != s.theme_ui.os_reduced_motion
+                    {
                         s.theme_ui.os_prefers_dark = next_dark;
                         s.theme_ui.os_reduced_motion = next_rm;
                         if s.theme_ui.editor.prefs.appearance_mode == AppearanceMode::System
@@ -4264,6 +4686,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    let chrome_install_timer = slint::Timer::default();
+    {
+        let weak_chrome = weak.clone();
+        chrome_install_timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(20),
+            move || {
+                if let Some(app_now) = weak_chrome.upgrade() {
+                    let is_light = app_now.global::<HarmoniaTheme>().get_is_light();
+                    window_chrome::install(&app_now, is_light);
+                }
+            },
+        );
+    }
+
     let startup_connect_timer = slint::Timer::default();
     if !cfg!(feature = "lite") && has_auto_reconnect_creds {
         let weak_start = weak.clone();
@@ -4315,6 +4752,7 @@ fn run_visual_verification(
     unexpected_opengl: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     app.show()?;
+    window_chrome::install(app, app.global::<HarmoniaTheme>().get_is_light());
 
     let _ = std::fs::create_dir_all(&out_dir);
     let weak = app.as_weak();
@@ -4846,7 +5284,12 @@ fn apply_lite_catalog_to_state(
             .filter(|p| p.is_file())
             .or_else(|| lite_library::find_cached_artwork(data_dir, "album", album.id));
         if let Some(path) = art_path {
-            let next_ver = s.artwork_versions.get(&key).copied().unwrap_or(0).wrapping_add(1);
+            let next_ver = s
+                .artwork_versions
+                .get(&key)
+                .copied()
+                .unwrap_or(0)
+                .wrapping_add(1);
             s.artwork_versions.insert(key.clone(), next_ver);
             s.artwork_paths.insert(key, path);
         }
@@ -4858,7 +5301,12 @@ fn apply_lite_catalog_to_state(
             if path.is_file() {
                 let id_str = rec.playlist.id.to_string();
                 let key = playlist_art_cache_key(&id_str);
-                let next_ver = s.artwork_versions.get(&key).copied().unwrap_or(0).wrapping_add(1);
+                let next_ver = s
+                    .artwork_versions
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(0)
+                    .wrapping_add(1);
                 s.artwork_versions.insert(key.clone(), next_ver);
                 s.artwork_paths.insert(key, path);
             }
@@ -6151,6 +6599,10 @@ fn apply_ui_copy(app: &App, locale: Locale) {
     strings.set_appearance_custom_palettes_label(copy.appearance_custom_palettes_label.into());
     strings.set_theme_preset_default_name(copy.theme_preset_default_name.into());
     strings.set_theme_preset_default_desc(copy.theme_preset_default_desc.into());
+    strings.set_theme_preset_soft_white_name(copy.theme_preset_soft_white_name.into());
+    strings.set_theme_preset_soft_white_desc(copy.theme_preset_soft_white_desc.into());
+    strings.set_theme_preset_pearl_name(copy.theme_preset_pearl_name.into());
+    strings.set_theme_preset_pearl_desc(copy.theme_preset_pearl_desc.into());
     strings.set_theme_preset_pure_white_name(copy.theme_preset_pure_white_name.into());
     strings.set_theme_preset_pure_white_desc(copy.theme_preset_pure_white_desc.into());
     strings.set_theme_preset_soft_light_name(copy.theme_preset_soft_light_name.into());
@@ -6159,7 +6611,10 @@ fn apply_ui_copy(app: &App, locale: Locale) {
     strings.set_theme_preset_light_glass_desc(copy.theme_preset_light_glass_desc.into());
     strings.set_theme_target_accent(copy.theme_target_accent.into());
     strings.set_theme_target_bg(copy.theme_target_bg.into());
+    strings.set_theme_slots_label(copy.theme_slots_label.into());
     strings.set_theme_hex_label(copy.theme_hex_label.into());
+    strings.set_theme_hsl_label(copy.theme_hsl_label.into());
+    strings.set_theme_reset_slot_btn(copy.theme_reset_slot_btn.into());
     strings.set_theme_save_btn(copy.theme_save_btn.into());
     strings.set_theme_cancel_preview_btn(copy.theme_cancel_preview_btn.into());
     strings.set_theme_reset_btn(copy.theme_reset_btn.into());
@@ -6167,6 +6622,17 @@ fn apply_ui_copy(app: &App, locale: Locale) {
     strings.set_theme_palettes_label(copy.theme_palettes_label.into());
     strings.set_theme_palette_name_placeholder(copy.theme_palette_name_placeholder.into());
     strings.set_theme_save_palette_btn(copy.theme_save_palette_btn.into());
+    strings.set_theme_rename_palette_btn(copy.theme_rename_palette_btn.into());
+    strings.set_theme_duplicate_palette_btn(copy.theme_duplicate_palette_btn.into());
+    strings.set_theme_contrast_label(copy.theme_contrast_label.into());
+    strings.set_theme_contrast_preview_btn(copy.theme_contrast_preview_btn.into());
+    strings.set_theme_contrast_apply_btn(copy.theme_contrast_apply_btn.into());
+    strings.set_theme_contrast_keep_btn(copy.theme_contrast_keep_btn.into());
+    strings.set_theme_contrast_ok(copy.theme_contrast_ok.into());
+    strings.set_window_minimize(copy.window_minimize.into());
+    strings.set_window_maximize(copy.window_maximize.into());
+    strings.set_window_restore(copy.window_restore.into());
+    strings.set_window_close(copy.window_close.into());
     strings.set_queue_title(copy.queue_title.into());
     strings.set_queue_now_playing(copy.queue_now_playing.into());
     strings.set_queue_next_up(copy.queue_next_up.into());
@@ -6256,6 +6722,16 @@ fn apply_ui_copy(app: &App, locale: Locale) {
     strings.set_lite_empty_library_body(copy.lite_empty_library_body.into());
     strings.set_lite_select_folder_cta(copy.lite_select_folder_cta.into());
     strings.set_lite_library_subtitle(copy.lite_library_subtitle.into());
+    strings.set_tailscale_title(copy.tailscale_title.into());
+    strings.set_tailscale_refresh(copy.tailscale_refresh.into());
+    strings.set_tailscale_copy(copy.tailscale_copy.into());
+    strings.set_tailscale_connected_label(copy.tailscale_connected_label.into());
+    strings.set_tailscale_disconnected_label(copy.tailscale_disconnected_label.into());
+    strings.set_tailscale_not_installed_label(copy.tailscale_not_installed_label.into());
+    strings.set_tailscale_needs_login_label(copy.tailscale_needs_login_label.into());
+    strings.set_tailscale_action_connect(copy.tailscale_action_connect.into());
+    strings.set_tailscale_action_install(copy.tailscale_action_install.into());
+    strings.set_tailscale_hint_devices(copy.tailscale_hint_devices.into());
 }
 
 fn make_library_counts(
@@ -6318,10 +6794,11 @@ fn sync_subtitles(app: &App, s: &SharedState) {
     );
     app.set_devices_subtitle(i18n::format_devices_count(s.locale, s.devices.len()).into());
     app.set_devices_revoked_count(
-        s.devices.iter().filter(|d| d.revoked_at.is_some()).count() as i32,
+        s.devices.iter().filter(|d| d.revoked_at.is_some()).count() as i32
     );
     app.set_playlists_subtitle(
-        i18n::format_playlists_subtitle(s.locale, s.connected, s.playlist_ui.playlists.len()).into(),
+        i18n::format_playlists_subtitle(s.locale, s.connected, s.playlist_ui.playlists.len())
+            .into(),
     );
 }
 
@@ -6760,6 +7237,12 @@ pub fn apply_theme_to_desktop_window(app: &App, cfg: &CustomThemeConfig) {
     theme.set_bg_secondary(to_slint_rgb(tokens.bg_secondary));
     theme.set_bg_topbar(to_slint_rgb(tokens.bg_sidebar));
     theme.set_bg_stage(to_slint_argb(stage_alpha, tokens.bg_stage));
+    theme.set_titlebar_bg(to_slint_rgb(tokens.bg_sidebar));
+    theme.set_titlebar_fg(to_slint_rgb(tokens.text_primary));
+    theme.set_nav_background(to_slint_rgb(tokens.nav_background));
+    theme.set_card_background(to_slint_rgb(tokens.card_background));
+    theme.set_button_bg(to_slint_rgb(tokens.button_bg));
+    theme.set_button_fg(to_slint_rgb(tokens.button_fg));
     theme.set_surface_card(to_slint_rgb(tokens.surface_card));
     theme.set_surface_secondary(to_slint_rgb(tokens.surface_secondary));
     theme.set_surface_elevated(to_slint_rgb(tokens.surface_elevated));
@@ -6791,18 +7274,39 @@ pub fn apply_theme_to_desktop_window(app: &App, cfg: &CustomThemeConfig) {
     theme.set_glass_input_focus_bg(to_slint_argb(modal_alpha.max(0xDC), tokens.surface_card));
     theme.set_glass_scrim(to_slint_argb(tokens.scrim_alpha, tokens.scrim_color));
 
-    theme.set_border_subtle(to_slint_argb(tokens.border_alpha_subtle, tokens.border_base));
-    theme.set_border_standard(to_slint_argb(tokens.border_alpha_standard, tokens.border_base));
-    theme.set_border_elevated(to_slint_argb(tokens.border_alpha_elevated, tokens.border_base));
-    theme.set_border_highlight(to_slint_argb(tokens.border_alpha_highlight, tokens.border_base));
-    theme.set_divider(to_slint_argb(tokens.border_alpha_standard, tokens.border_base));
+    theme.set_border_subtle(to_slint_argb(
+        tokens.border_alpha_subtle,
+        tokens.border_base,
+    ));
+    theme.set_border_standard(to_slint_argb(
+        tokens.border_alpha_standard,
+        tokens.border_base,
+    ));
+    theme.set_border_elevated(to_slint_argb(
+        tokens.border_alpha_elevated,
+        tokens.border_base,
+    ));
+    theme.set_border_highlight(to_slint_argb(
+        tokens.border_alpha_highlight,
+        tokens.border_base,
+    ));
+    theme.set_divider(to_slint_argb(
+        tokens.border_alpha_standard,
+        tokens.border_base,
+    ));
 
     theme.set_glass_rim_top(to_slint_argb(tokens.rim_alpha_top, tokens.rim_color));
     theme.set_glass_rim_modal(to_slint_argb(tokens.rim_alpha_modal, tokens.rim_color));
-    theme.set_glass_rim_accent(to_slint_argb(tokens.accent_border_alpha, tokens.accent_primary));
+    theme.set_glass_rim_accent(to_slint_argb(
+        tokens.accent_border_alpha,
+        tokens.accent_primary,
+    ));
     theme.set_glass_rim_tail(to_slint_argb(tokens.rim_alpha_tail, tokens.border_base));
     theme.set_glass_sheen_card(to_slint_argb(tokens.sheen_alpha_card, tokens.sheen_color));
-    theme.set_glass_sheen_floating(to_slint_argb(tokens.sheen_alpha_floating, tokens.sheen_color));
+    theme.set_glass_sheen_floating(to_slint_argb(
+        tokens.sheen_alpha_floating,
+        tokens.sheen_color,
+    ));
 
     theme.set_inner_shadow_card(to_slint_argb(
         if tokens.is_light {
@@ -6834,8 +7338,14 @@ pub fn apply_theme_to_desktop_window(app: &App, cfg: &CustomThemeConfig) {
     ));
 
     theme.set_shadow_card(to_slint_argb(tokens.shadow_alpha_card, tokens.shadow_color));
-    theme.set_shadow_floating(to_slint_argb(tokens.shadow_alpha_floating, tokens.shadow_color));
-    theme.set_shadow_modal(to_slint_argb(tokens.shadow_alpha_modal, tokens.shadow_color));
+    theme.set_shadow_floating(to_slint_argb(
+        tokens.shadow_alpha_floating,
+        tokens.shadow_color,
+    ));
+    theme.set_shadow_modal(to_slint_argb(
+        tokens.shadow_alpha_modal,
+        tokens.shadow_color,
+    ));
 
     theme.set_text_primary(to_slint_rgb(tokens.text_primary));
     theme.set_text_secondary(to_slint_rgb(tokens.text_secondary));
@@ -6846,19 +7356,32 @@ pub fn apply_theme_to_desktop_window(app: &App, cfg: &CustomThemeConfig) {
     theme.set_icon_secondary(to_slint_rgb(tokens.icon_secondary));
 
     theme.set_accent_primary(to_slint_rgb(tokens.accent_primary));
+    theme.set_accent_secondary(to_slint_rgb(tokens.accent_secondary));
     theme.set_accent_bright(to_slint_rgb(tokens.accent_bright));
     theme.set_accent_hover(to_slint_rgb(tokens.accent_bright));
     theme.set_accent_highlight(to_slint_rgb(accent_hi));
     theme.set_accent_deep(to_slint_rgb(tokens.accent_deep));
     theme.set_accent_pressed(to_slint_rgb(tokens.accent_deep));
     theme.set_accent_focus(to_slint_rgb(tokens.accent_bright));
-    theme.set_accent_subtle_bg(to_slint_argb(tokens.accent_subtle_alpha, tokens.accent_primary));
-    theme.set_accent_hover_bg(to_slint_argb(tokens.accent_hover_alpha, tokens.accent_primary));
-    theme.set_accent_border(to_slint_argb(tokens.accent_border_alpha, tokens.accent_primary));
+    theme.set_accent_subtle_bg(to_slint_argb(
+        tokens.accent_subtle_alpha,
+        tokens.accent_primary,
+    ));
+    theme.set_accent_hover_bg(to_slint_argb(
+        tokens.accent_hover_alpha,
+        tokens.accent_primary,
+    ));
+    theme.set_accent_border(to_slint_argb(
+        tokens.accent_border_alpha,
+        tokens.accent_primary,
+    ));
     theme.set_accent_border_strong(to_slint_rgb(tokens.accent_bright));
 
     theme.set_status_success(to_slint_rgb(tokens.status_success));
-    theme.set_status_success_bg(to_slint_argb(tokens.accent_subtle_alpha, tokens.status_success));
+    theme.set_status_success_bg(to_slint_argb(
+        tokens.accent_subtle_alpha,
+        tokens.status_success,
+    ));
     theme.set_status_warning(to_slint_rgb(tokens.status_warning));
     theme.set_status_warning_bg(to_slint_argb(0x18, tokens.status_warning));
     theme.set_status_error(to_slint_rgb(tokens.status_error));
@@ -6866,6 +7389,32 @@ pub fn apply_theme_to_desktop_window(app: &App, cfg: &CustomThemeConfig) {
     theme.set_status_error_hover_bg(to_slint_argb(0x24, tokens.status_error));
     theme.set_status_error_press_bg(to_slint_argb(0x30, tokens.status_error));
     theme.set_status_error_border(to_slint_argb(0x42, tokens.status_error));
+    window_chrome::sync_window_theme(tokens.is_light);
+}
+
+fn spawn_persist_theme_prefs(
+    rt: Arc<tokio::runtime::Runtime>,
+    path: PathBuf,
+    prefs: ThemePreferences,
+) {
+    rt.spawn_blocking(move || {
+        if let Err(e) = i18n::save_theme_prefs(&path, &prefs) {
+            eprintln!("Failed to persist theme preferences: {}", e);
+        }
+    });
+}
+
+fn spawn_persist_playback_prefs(
+    rt: Arc<tokio::runtime::Runtime>,
+    path: PathBuf,
+    shuffle: bool,
+    repeat_mode: RepeatMode,
+) {
+    rt.spawn_blocking(move || {
+        if let Err(e) = i18n::save_playback_prefs(&path, shuffle, repeat_mode) {
+            eprintln!("Failed to persist playback preferences: {}", e);
+        }
+    });
 }
 
 pub fn apply_motion_to_desktop_window(app: &App, reduced_motion: bool) {
@@ -6873,13 +7422,16 @@ pub fn apply_motion_to_desktop_window(app: &App, reduced_motion: bool) {
     let theme = app.global::<HarmoniaTheme>();
     theme.set_reduced_motion(spec.reduced_motion);
     theme.set_dur_press(spec.press_ms as i64);
+    theme.set_dur_hover(spec.hover_ms as i64);
+    theme.set_dur_toggle(spec.toggle_ms as i64);
     theme.set_dur_state(spec.state_ms as i64);
     theme.set_dur_popover(spec.popover_ms as i64);
     theme.set_dur_dialog(spec.dialog_ms as i64);
+    theme.set_dur_card_expand(spec.card_expand_ms as i64);
     theme.set_dur_screen(spec.screen_ms as i64);
+    theme.set_dur_large_panel(spec.large_panel_ms as i64);
     theme.set_dur_player_expand(spec.player_expand_ms as i64);
     theme.set_dur_artwork(spec.artwork_ms as i64);
-    theme.set_dur_hover(spec.state_ms as i64);
     theme.set_dur_icon(spec.state_ms as i64);
     theme.set_dur_card(spec.popover_ms as i64);
     theme.set_dur_nav(spec.popover_ms as i64);
@@ -6908,11 +7460,13 @@ fn sync_theme_ui(app: &App, s: &SharedState, sync_hex: bool, sync_rgb: bool) {
         None => "system".into(),
     });
 
-    let active_rgb = ed.active_color();
+    let active_rgb = ed.active_slot_color();
     let (h, sat, val) = rgb_to_hsv(active_rgb);
+    let (hsl_h, hsl_s, hsl_l) = rgb_to_hsl(active_rgb);
     let pure_hue = hsv_to_rgb(h, 1.0, 1.0);
 
     app.set_theme_target(ed.target.as_str().into());
+    app.set_theme_active_slot_id(ed.active_slot.as_str().into());
     app.set_theme_picker_h(h);
     app.set_theme_picker_s(sat);
     app.set_theme_picker_v(val);
@@ -6920,6 +7474,13 @@ fn sync_theme_ui(app: &App, s: &SharedState, sync_hex: bool, sync_rgb: bool) {
     app.set_theme_preview_swatch(to_slint_rgb(active_rgb));
     app.set_theme_dirty(ed.dirty);
     app.set_theme_error(s.theme_ui.error.clone().into());
+    app.set_theme_allow_low_contrast(ed.preview.allow_low_contrast);
+    app.set_theme_active_palette_id(ed.prefs.active.id.clone().into());
+    app.set_theme_active_palette_is_builtin(
+        harmonia_shared::theme::builtin_theme_presets()
+            .iter()
+            .any(|p| p.id == ed.prefs.active.id),
+    );
 
     if sync_hex {
         app.set_theme_hex_input(active_rgb.to_hex().into());
@@ -6928,7 +7489,79 @@ fn sync_theme_ui(app: &App, s: &SharedState, sync_hex: bool, sync_rgb: bool) {
         app.set_theme_rgb_r(active_rgb.r.to_string().into());
         app.set_theme_rgb_g(active_rgb.g.to_string().into());
         app.set_theme_rgb_b(active_rgb.b.to_string().into());
+        app.set_theme_hsl_h((hsl_h.round() as i32).to_string().into());
+        app.set_theme_hsl_s(((hsl_s * 100.0).round() as i32).to_string().into());
+        app.set_theme_hsl_l(((hsl_l * 100.0).round() as i32).to_string().into());
     }
+
+    let preview_tokens = derive_theme_tokens(&ed.preview);
+    let slot_items: Vec<ThemeColorSlotItem> = ThemeColorSlot::ALL
+        .iter()
+        .map(|&slot| {
+            let color = match slot {
+                ThemeColorSlot::BgMain => preview_tokens.bg_main,
+                ThemeColorSlot::BgSecondary => preview_tokens.bg_secondary,
+                ThemeColorSlot::SurfacePrimary => preview_tokens.surface_card,
+                ThemeColorSlot::SurfaceSecondary => preview_tokens.surface_secondary,
+                ThemeColorSlot::SurfaceElevated => preview_tokens.surface_elevated,
+                ThemeColorSlot::TextPrimary => preview_tokens.text_primary,
+                ThemeColorSlot::TextSecondary => preview_tokens.text_secondary,
+                ThemeColorSlot::TextMuted => preview_tokens.text_muted,
+                ThemeColorSlot::AccentPrimary => preview_tokens.accent_primary,
+                ThemeColorSlot::AccentSecondary => preview_tokens.accent_secondary,
+                ThemeColorSlot::ButtonBg => preview_tokens.button_bg,
+                ThemeColorSlot::ButtonFg => preview_tokens.button_fg,
+                ThemeColorSlot::IconPrimary => preview_tokens.icon_primary,
+                ThemeColorSlot::IconSecondary => preview_tokens.icon_secondary,
+                ThemeColorSlot::Border => preview_tokens.border_base,
+                ThemeColorSlot::Divider => preview_tokens.border_base,
+                ThemeColorSlot::PlayerBackground => preview_tokens.player_background,
+                ThemeColorSlot::PlayerControls => preview_tokens.player_controls,
+                ThemeColorSlot::SelectionHover => preview_tokens.selection_background,
+                ThemeColorSlot::NavBackground => preview_tokens.nav_background,
+                ThemeColorSlot::CardBackground => preview_tokens.card_background,
+            };
+            ThemeColorSlotItem {
+                id: slot.as_str().into(),
+                label: i18n::theme_slot_label(s.locale, slot).into(),
+                hex: color.to_hex().into(),
+                swatch: to_slint_rgb(color),
+                has_override: ed.preview.overrides.get(slot).is_some(),
+            }
+        })
+        .collect();
+    app.set_theme_slots(ModelRc::new(VecModel::from(slot_items)));
+
+    let report = ed.contrast_report();
+    app.set_theme_contrast_summary(
+        format!(
+            "T/BG {:.1}:1 · 2nd {:.1}:1 · Btn {:.1}:1 · Ply {:.1}:1",
+            report.text_bg_ratio,
+            report.secondary_text_ratio,
+            report.button_ratio,
+            report.player_ratio
+        )
+        .into(),
+    );
+    let issue_items: Vec<ContrastIssueItem> = report
+        .issues
+        .iter()
+        .map(|iss| ContrastIssueItem {
+            slot_id: iss.slot.as_str().into(),
+            pair_label: i18n::theme_slot_label(s.locale, iss.slot).into(),
+            ratio_label: format!("{:.1}:1 / {:.1}:1", iss.ratio, iss.required_ratio).into(),
+            severity: match iss.severity {
+                ContrastSeverity::Error => "error",
+                ContrastSeverity::Warning => "warning",
+            }
+            .into(),
+            suggested_hex: iss.suggested_color.to_hex().into(),
+            suggested_color: to_slint_rgb(iss.suggested_color),
+            fg_color: to_slint_rgb(iss.fg),
+            bg_color: to_slint_rgb(iss.bg),
+        })
+        .collect();
+    app.set_theme_contrast_issues(ModelRc::new(VecModel::from(issue_items)));
 
     let copy = i18n::ui_copy(s.locale);
     let palettes: Vec<ThemePaletteItem> = ed
@@ -6937,7 +7570,15 @@ fn sync_theme_ui(app: &App, s: &SharedState, sync_hex: bool, sync_rgb: bool) {
         .map(|(p, is_builtin)| {
             let derived = derive_theme_tokens(&p);
             let (localized_name, description) = match p.id.as_str() {
-                "default" => (copy.theme_preset_default_name, copy.theme_preset_default_desc),
+                "default" => (
+                    copy.theme_preset_default_name,
+                    copy.theme_preset_default_desc,
+                ),
+                "soft_white" => (
+                    copy.theme_preset_soft_white_name,
+                    copy.theme_preset_soft_white_desc,
+                ),
+                "pearl" => (copy.theme_preset_pearl_name, copy.theme_preset_pearl_desc),
                 "pure_white" => (
                     copy.theme_preset_pure_white_name,
                     copy.theme_preset_pure_white_desc,
@@ -6979,6 +7620,7 @@ fn apply_localization(app: &App, s: &SharedState) {
     app.set_pairing_status(i18n::format_pairing_status(s.locale, &s.pairing_state).into());
     app.set_library_summary(s.library_summary.clone().into());
     sync_subtitles(app, s);
+    sync_tailscale_ui(app, s);
     sync_pairing_warning_ui(app, s);
     sync_approval_handoff_ui(app, s);
     sync_library_folder_ui(app, s);
@@ -6986,18 +7628,59 @@ fn apply_localization(app: &App, s: &SharedState) {
     sync_albums_controls(app, s);
 }
 
+fn sync_tailscale_ui(app: &App, s: &SharedState) {
+    let copy = i18n::ui_copy(s.locale);
+    let ts = &s.tailscale_status;
+    let status_text = if !ts.installed {
+        copy.tailscale_not_installed_label
+    } else if ts.connected {
+        copy.tailscale_connected_label
+    } else if ts.backend_state == "NeedsLogin" {
+        copy.tailscale_needs_login_label
+    } else {
+        copy.tailscale_disconnected_label
+    };
+    let address = ts
+        .preferred_address()
+        .or(s.server_magic_dns.as_deref())
+        .unwrap_or("")
+        .to_string();
+    let action_label = if !ts.installed {
+        copy.tailscale_action_install
+    } else if !ts.connected {
+        copy.tailscale_action_connect
+    } else {
+        ""
+    };
+    app.set_tailscale_installed(ts.installed);
+    app.set_tailscale_connected(ts.connected);
+    app.set_tailscale_status_text(status_text.into());
+    app.set_tailscale_address(address.into());
+    app.set_tailscale_action_label(action_label.into());
+}
+
 fn sync_pairing_warning_ui(app: &App, s: &SharedState) {
-    let warning =
-        if s.pairing_server_url.trim().is_empty() && pairing::is_loopback_url(&s.server_url) {
-            i18n::format_loopback_qr_error(s.locale)
-        } else if !s.pairing_server_url.trim().is_empty() {
-            match pairing::resolve_pairing_qr_url(&s.pairing_server_url, &s.server_url, s.locale) {
-                Ok(_) => String::new(),
-                Err(err) => err.message().to_string(),
-            }
-        } else {
-            String::new()
-        };
+    let http_port = url::Url::parse(&s.server_url)
+        .ok()
+        .and_then(|u| u.port())
+        .unwrap_or(8083);
+    let local_ts = if s.tailscale_status.connected {
+        s.tailscale_status
+            .preferred_address()
+            .map(|addr| (addr, http_port))
+    } else {
+        None
+    };
+    let warning = match pairing::resolve_pairing_qr_endpoints(
+        &s.pairing_server_url,
+        &s.server_url,
+        &s.server_advertised_endpoints,
+        local_ts,
+        s.locale,
+    ) {
+        Ok(_) => String::new(),
+        Err(err) => err.message().to_string(),
+    };
     app.set_pairing_qr_warning(warning.into());
 }
 
@@ -7183,10 +7866,14 @@ fn downscale_rgba_fit(
     // Area-averaged box downscale for crisp, alias-free thumbnails in O(src_pixels).
     for dy in 0..dst_h_usize {
         let y0 = (dy * src_h_usize) / dst_h_usize;
-        let y1 = (((dy + 1) * src_h_usize) / dst_h_usize).max(y0 + 1).min(src_h_usize);
+        let y1 = (((dy + 1) * src_h_usize) / dst_h_usize)
+            .max(y0 + 1)
+            .min(src_h_usize);
         for dx in 0..dst_w_usize {
             let x0 = (dx * src_w_usize) / dst_w_usize;
-            let x1 = (((dx + 1) * src_w_usize) / dst_w_usize).max(x0 + 1).min(src_w_usize);
+            let x1 = (((dx + 1) * src_w_usize) / dst_w_usize)
+                .max(x0 + 1)
+                .min(src_w_usize);
             let mut r_sum: u64 = 0;
             let mut g_sum: u64 = 0;
             let mut b_sum: u64 = 0;
@@ -7227,13 +7914,13 @@ fn decode_downscaled_art_rgba(
 }
 
 fn load_or_get_cached_art_image(s: &SharedState, album_id: &str) -> Option<slint::Image> {
-    let path = s.artwork_paths.get(album_id)?;
+    let path = s.artwork_paths.get(album_id)?.clone();
     let ver = s.artwork_versions.get(album_id).copied().unwrap_or(0);
     let seq = next_art_lru_seq();
     if let Some(img) = DESKTOP_ART_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some((p, v, last_seq, img)) = cache.get_mut(album_id) {
-            if p == path && *v == ver {
+            if *p == path && *v == ver {
                 *last_seq = seq;
                 return Some(img.clone());
             }
@@ -7242,14 +7929,38 @@ fn load_or_get_cached_art_image(s: &SharedState, album_id: &str) -> Option<slint
     }) {
         return Some(img);
     }
-    let buf = decode_downscaled_art_rgba(path, DESKTOP_ART_MAX_DIM)?;
-    let img = slint::Image::from_rgba8(buf);
-    DESKTOP_ART_CACHE.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        cache.insert(album_id.to_string(), (path.clone(), ver, seq, img.clone()));
-        evict_desktop_art_cache_if_needed(&mut cache);
-    });
-    Some(img)
+    // Non-blocking cache miss: enqueue background decode on the Tokio worker pool
+    // instead of stalling the UI thread with synchronous PNG/JPG decoding.
+    static INFLIGHT_ART_DECODES: std::sync::OnceLock<
+        Mutex<std::collections::HashSet<(String, u64)>>,
+    > = std::sync::OnceLock::new();
+    let key = (album_id.to_string(), ver);
+    let set = INFLIGHT_ART_DECODES.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    let should_spawn = set
+        .lock()
+        .map(|mut g| g.insert(key.clone()))
+        .unwrap_or(false);
+    if should_spawn {
+        let album_id_owned = album_id.to_string();
+        s.runtime.spawn_blocking(move || {
+            let decoded = decode_downscaled_art_rgba(&path, DESKTOP_ART_MAX_DIM);
+            if let Ok(mut g) = set.lock() {
+                g.remove(&key);
+            }
+            if let Some(buf) = decoded {
+                let _ = slint::invoke_from_event_loop(move || {
+                    let img = slint::Image::from_rgba8(buf);
+                    let seq_now = next_art_lru_seq();
+                    DESKTOP_ART_CACHE.with(|cell| {
+                        let mut cache = cell.borrow_mut();
+                        cache.insert(album_id_owned, (path, ver, seq_now, img));
+                        evict_desktop_art_cache_if_needed(&mut cache);
+                    });
+                });
+            }
+        });
+    }
+    None
 }
 
 fn load_art_images(s: &SharedState) -> HashMap<String, slint::Image> {
@@ -7280,7 +7991,8 @@ fn prefetch_missing_art_images(app: &App, state: Arc<Mutex<SharedState>>, s: &Sh
     if ART_PREFETCH_IN_FLIGHT.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }
-    let mut ordered_keys: Vec<String> = Vec::with_capacity(s.albums.len() + s.playlist_ui.playlists.len());
+    let mut ordered_keys: Vec<String> =
+        Vec::with_capacity(s.albums.len() + s.playlist_ui.playlists.len());
     let mut seen_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (al, _) in sort_albums_for_view(s) {
         let key = al.id.to_string();
@@ -7360,8 +8072,12 @@ fn prefetch_missing_art_images(app: &App, state: Arc<Mutex<SharedState>>, s: &Sh
     }
     let weak = app.as_weak();
     std::thread::spawn(move || {
-        let mut decoded: Vec<(String, PathBuf, u64, slint::SharedPixelBuffer<slint::Rgba8Pixel>)> =
-            Vec::with_capacity(misses.len());
+        let mut decoded: Vec<(
+            String,
+            PathBuf,
+            u64,
+            slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+        )> = Vec::with_capacity(misses.len());
         let mut failed: Vec<(String, PathBuf, u64)> = Vec::new();
         for (id, path, ver) in misses {
             match decode_downscaled_art_rgba(&path, DESKTOP_ART_MAX_DIM) {
@@ -8093,7 +8809,8 @@ fn invalidate_stale_playlist_artwork_cache(s: &mut SharedState, playlists: &[Pla
     for pid in known_keys {
         match active.get(&pid) {
             Some((true, stamp)) => {
-                if s.playlist_ui.artwork_stamps.get(&pid).map(String::as_str) != Some(stamp.as_str())
+                if s.playlist_ui.artwork_stamps.get(&pid).map(String::as_str)
+                    != Some(stamp.as_str())
                 {
                     remove_playlist_artwork_cache(s, &pid);
                 }
@@ -8111,7 +8828,9 @@ fn record_playlist_artwork_file(
     len: u64,
 ) {
     let cache_key = playlist_art_cache_key(&id_str);
-    let evicted = s.art_file_cache.record_file(cache_key.clone(), path.clone(), len);
+    let evicted = s
+        .art_file_cache
+        .record_file(cache_key.clone(), path.clone(), len);
     for ev_key in evicted {
         s.artwork_paths.remove(&ev_key);
         s.artwork_versions.remove(&ev_key);
@@ -8375,10 +9094,18 @@ fn build_playlist_track_item(
             .fallback_title
             .clone()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| i18n::ui_copy(s.locale).playlist_unavailable_badge.to_string());
+            .unwrap_or_else(|| {
+                i18n::ui_copy(s.locale)
+                    .playlist_unavailable_badge
+                    .to_string()
+            });
         PlaylistTrackItem {
             entry_id: entry.id.to_string().into(),
-            track_id: entry.track_id.map(|u| u.to_string()).unwrap_or_default().into(),
+            track_id: entry
+                .track_id
+                .map(|u| u.to_string())
+                .unwrap_or_default()
+                .into(),
             title: title.into(),
             artist: entry.fallback_artist.clone().unwrap_or_default().into(),
             album: entry.fallback_album.clone().unwrap_or_default().into(),
@@ -8404,7 +9131,9 @@ fn sync_playlists_models(app: &App, s: &SharedState, arts: &HashMap<String, slin
 
     let Some(ref sel_id) = s.playlist_ui.selected_playlist_id else {
         app.set_selected_playlist_id("".into());
-        app.set_playlist_tracks(ModelRc::new(VecModel::from(Vec::<PlaylistTrackItem>::new())));
+        app.set_playlist_tracks(ModelRc::new(
+            VecModel::from(Vec::<PlaylistTrackItem>::new()),
+        ));
         return;
     };
     app.set_selected_playlist_id(sel_id.clone().into());
@@ -8435,9 +9164,13 @@ fn sync_playlists_models(app: &App, s: &SharedState, arts: &HashMap<String, slin
         .find(|p| p.id.to_string() == *sel_id)
     {
         app.set_selected_playlist(build_playlist_item(summary, s.locale, arts));
-        app.set_playlist_tracks(ModelRc::new(VecModel::from(Vec::<PlaylistTrackItem>::new())));
+        app.set_playlist_tracks(ModelRc::new(
+            VecModel::from(Vec::<PlaylistTrackItem>::new()),
+        ));
     } else {
-        app.set_playlist_tracks(ModelRc::new(VecModel::from(Vec::<PlaylistTrackItem>::new())));
+        app.set_playlist_tracks(ModelRc::new(
+            VecModel::from(Vec::<PlaylistTrackItem>::new()),
+        ));
     }
 }
 
@@ -8507,7 +9240,9 @@ fn play_or_queue_playlist(
             let cat = lite_catalog_snapshot(&s);
             let detail = harmonia_shared::Uuid::parse_str(playlist_id.trim())
                 .ok()
-                .and_then(|pid| lite_library::resolve_playlist_detail(&s.lite_playlists, pid, &cat));
+                .and_then(|pid| {
+                    lite_library::resolve_playlist_detail(&s.lite_playlists, pid, &cat)
+                });
             resolve_playlist_playable_tracks(detail.as_ref(), &s.tracks)
         };
         enqueue_and_maybe_play_tracks(state, weak, resolved, play_immediately);
@@ -8840,7 +9575,8 @@ fn collect_artist_library_items(s: &SharedState, artist_id: &str) -> (Vec<Album>
         .tracks
         .iter()
         .filter(|t| {
-            let matches = t.artist_ids.contains(&target_uid) || owned_album_ids.contains(&t.album_id);
+            let matches =
+                t.artist_ids.contains(&target_uid) || owned_album_ids.contains(&t.album_id);
             if matches {
                 track_album_ids.insert(t.album_id);
             }
@@ -9020,10 +9756,9 @@ fn dispatch_async_seek_inner(
             return;
         }
 
-        let seek_res = tokio::task::spawn_blocking(move || {
-            player.try_seek(Duration::from_millis(target_ms))
-        })
-        .await;
+        let seek_res =
+            tokio::task::spawn_blocking(move || player.try_seek(Duration::from_millis(target_ms)))
+                .await;
 
         let err_msg = match seek_res {
             Ok(Ok(())) => None,
@@ -9099,7 +9834,8 @@ where
         return Ok((accurate, true, total_duration));
     }
 
-    if let Ok(mut coarse) = configure_seekable_decoder(make_reader()?, byte_len, format_hint, true) {
+    if let Ok(mut coarse) = configure_seekable_decoder(make_reader()?, byte_len, format_hint, true)
+    {
         let coarse_dur = rodio::Source::total_duration(&coarse).or(total_duration);
         if rodio::Source::try_seek(&mut coarse, Duration::ZERO).is_ok() {
             return Ok((coarse, true, coarse_dur));
@@ -9140,11 +9876,7 @@ fn open_seekable_decoder_from_range(
     format_hint: &str,
 ) -> Result<(rodio::Decoder<HttpRangeSource>, bool, Option<Duration>), StatusState> {
     let byte_len = source.total_len();
-    open_seekable_decoder_from_factory(
-        || Ok(source.clone_reset_cursor()),
-        byte_len,
-        format_hint,
-    )
+    open_seekable_decoder_from_factory(|| Ok(source.clone_reset_cursor()), byte_len, format_hint)
 }
 
 fn load_token() -> Option<String> {
@@ -9281,6 +10013,7 @@ mod qr_tests {
             pairing_code: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
             expires_at: expires_at.to_string(),
+            endpoints: Vec::new(),
         }
     }
 
@@ -9668,6 +10401,9 @@ mod player_and_library_tests {
             server_id: None,
             server_name: String::new(),
             endpoint_urls: Vec::new(),
+            server_advertised_endpoints: Vec::new(),
+            server_magic_dns: None,
+            tailscale_status: tailscale::LocalTailscaleStatus::default(),
             discovered_servers: Vec::new(),
             explicit_connect_target: None,
             devices_poll_ticks: 0,
@@ -9782,6 +10518,9 @@ mod player_and_library_tests {
             server_id: None,
             server_name: String::new(),
             endpoint_urls: Vec::new(),
+            server_advertised_endpoints: Vec::new(),
+            server_magic_dns: None,
+            tailscale_status: tailscale::LocalTailscaleStatus::default(),
             discovered_servers: Vec::new(),
             explicit_connect_target: None,
             devices_poll_ticks: 0,
@@ -9860,16 +10599,23 @@ mod player_and_library_tests {
         assert_eq!(s.recent_track_ids[0], "tr-9");
         assert_eq!(s.recent_track_ids.len(), 8);
 
-        // 2. On-demand art decodes once, keeps the cached slint::Image even if the
+        // 2. Non-blocking cache miss returns None immediately without stalling the UI thread
+        //    and enqueues background decode. Once cached, the slint::Image is reused even if the
         //    original file is removed, until a version bump invalidates it.
-        //    (Bulk `load_art_images` is hits-only now; decoding happens on demand
-        //    or via the off-thread prefetch.)
         s.artwork_paths.insert("alb-1".into(), art_path.clone());
         s.artwork_versions.insert("alb-1".into(), 1);
         assert!(
-            load_or_get_cached_art_image(&s, "alb-1").is_some(),
-            "on-demand load must decode the cover"
+            load_or_get_cached_art_image(&s, "alb-1").is_none(),
+            "cache miss must return None immediately and decode off the UI thread"
         );
+        let decoded = decode_downscaled_art_rgba(&art_path, DESKTOP_ART_MAX_DIM)
+            .expect("background decoder must decode the cover");
+        let cached_img = slint::Image::from_rgba8(decoded);
+        let seq_now = next_art_lru_seq();
+        DESKTOP_ART_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            cache.insert("alb-1".into(), (art_path.clone(), 1, seq_now, cached_img));
+        });
         std::fs::remove_file(&art_path).unwrap();
         let loaded_cached = load_or_get_cached_art_image(&s, "alb-1");
         assert!(
@@ -9981,6 +10727,9 @@ mod player_and_library_tests {
             server_id: None,
             server_name: String::new(),
             endpoint_urls: Vec::new(),
+            server_advertised_endpoints: Vec::new(),
+            server_magic_dns: None,
+            tailscale_status: tailscale::LocalTailscaleStatus::default(),
             discovered_servers: Vec::new(),
             explicit_connect_target: None,
             devices_poll_ticks: 0,
@@ -10184,7 +10933,8 @@ mod player_and_library_tests {
 
         // 1. Real 882 KiB WAV across 4x 256 KiB Range windows
         let wav = Arc::new(large_seek_wav_bytes());
-        let (base_url, wav_reqs, wav_stop) = rt.block_on(spawn_mock_range_server(wav.clone(), false));
+        let (base_url, wav_reqs, wav_stop) =
+            rt.block_on(spawn_mock_range_server(wav.clone(), false));
         let cancel_wav = StreamCancellation::new();
         let src_wav = rt
             .block_on(HttpRangeSource::open(
@@ -10208,22 +10958,35 @@ mod player_and_library_tests {
         assert!(wav_dur.is_some_and(|d| d.as_millis() >= 9900));
 
         // Jump straight to 6.5s (window 2/3) and verify waveform is the square wave, not silence.
-        wav_dec.try_seek(Duration::from_millis(6500)).expect("forward seek over HTTP Range");
+        wav_dec
+            .try_seek(Duration::from_millis(6500))
+            .expect("forward seek over HTTP Range");
         let peak_late = (0..500)
             .filter_map(|_| wav_dec.next())
             .map(f32::abs)
             .fold(0.0f32, f32::max);
-        assert!(peak_late > 0.1, "expected square wave after 6.5s seek, got {peak_late}");
+        assert!(
+            peak_late > 0.1,
+            "expected square wave after 6.5s seek, got {peak_late}"
+        );
 
         // Seek back to 0.5s and verify silence.
-        wav_dec.try_seek(Duration::from_millis(500)).expect("backward seek over HTTP Range");
+        wav_dec
+            .try_seek(Duration::from_millis(500))
+            .expect("backward seek over HTTP Range");
         let peak_early = (0..500)
             .filter_map(|_| wav_dec.next())
             .map(f32::abs)
             .fold(0.0f32, f32::max);
-        assert!(peak_early < 0.01, "expected silence at 0.5s, got {peak_early}");
+        assert!(
+            peak_early < 0.01,
+            "expected silence at 0.5s, got {peak_early}"
+        );
         drop(wav_dec);
-        assert!(cancel_wav.is_cancelled(), "dropping last decoder handle cancels lifecycle");
+        assert!(
+            cancel_wav.is_cancelled(),
+            "dropping last decoder handle cancels lifecycle"
+        );
         let _ = wav_stop.send(());
 
         // 2. Real CBR MP3 > 256 KiB (320 frames = 334,080 bytes)
@@ -10244,8 +11007,12 @@ mod player_and_library_tests {
             open_seekable_decoder_from_range(src_mp3, "mp3").expect("open seekable MP3 decoder");
         assert!(mp3_seekable);
         assert!(mp3_dur.is_some_and(|d| d.as_millis() >= 8000));
-        mp3_dec.try_seek(Duration::from_millis(6000)).expect("MP3 forward seek");
-        mp3_dec.try_seek(Duration::from_millis(500)).expect("MP3 backward seek");
+        mp3_dec
+            .try_seek(Duration::from_millis(6000))
+            .expect("MP3 forward seek");
+        mp3_dec
+            .try_seek(Duration::from_millis(500))
+            .expect("MP3 backward seek");
         let _ = mp3_stop.send(());
     }
 
@@ -10286,6 +11053,9 @@ mod player_and_library_tests {
             server_id: None,
             server_name: String::new(),
             endpoint_urls: Vec::new(),
+            server_advertised_endpoints: Vec::new(),
+            server_magic_dns: None,
+            tailscale_status: tailscale::LocalTailscaleStatus::default(),
             discovered_servers: Vec::new(),
             explicit_connect_target: None,
             devices_poll_ticks: 0,
@@ -10463,6 +11233,9 @@ mod shuffle_repeat_tests {
             server_id: None,
             server_name: String::new(),
             endpoint_urls: Vec::new(),
+            server_advertised_endpoints: Vec::new(),
+            server_magic_dns: None,
+            tailscale_status: tailscale::LocalTailscaleStatus::default(),
             discovered_servers: Vec::new(),
             explicit_connect_target: None,
             devices_poll_ticks: 0,
@@ -10745,7 +11518,10 @@ mod shuffle_repeat_tests {
             Err(folder_picker::FolderValidationError::Empty)
         );
         assert!(matches!(
-            folder_picker::validate_music_folder_local(&root.join("Missing").to_string_lossy(), &[]),
+            folder_picker::validate_music_folder_local(
+                &root.join("Missing").to_string_lossy(),
+                &[]
+            ),
             Err(folder_picker::FolderValidationError::NotFound(_))
         ));
         assert!(matches!(
@@ -10810,7 +11586,10 @@ mod shuffle_repeat_tests {
         ui.apply_local_selection(music_next.to_string_lossy().to_string());
         assert!(ui.library_folder_dirty);
         assert_eq!(ui.library_indexed_dir, music_ok.to_string_lossy().as_ref());
-        assert_eq!(ui.library_selected_dir, music_next.to_string_lossy().as_ref());
+        assert_eq!(
+            ui.library_selected_dir,
+            music_next.to_string_lossy().as_ref()
+        );
 
         ui.revert_to_indexed();
         assert!(!ui.library_folder_dirty);
@@ -10870,26 +11649,13 @@ mod shuffle_repeat_tests {
         assert!(!parsed.write_source_file);
 
         // 2. Empty title, empty artist, and invalid year are rejected cleanly
-        assert!(parse_metadata_edit_inputs(
-            Locale::Ru,
-            "   ",
-            "Кино",
-            "Альбом",
-            "",
-            "",
-            false
-        )
-        .is_err());
-        assert!(parse_metadata_edit_inputs(
-            Locale::Ru,
-            "Track",
-            " , ; ",
-            "Альбом",
-            "",
-            "",
-            false
-        )
-        .is_err());
+        assert!(
+            parse_metadata_edit_inputs(Locale::Ru, "   ", "Кино", "Альбом", "", "", false).is_err()
+        );
+        assert!(
+            parse_metadata_edit_inputs(Locale::Ru, "Track", " , ; ", "Альбом", "", "", false)
+                .is_err()
+        );
         assert!(parse_metadata_edit_inputs(
             Locale::En,
             "Track",
@@ -10954,6 +11720,9 @@ mod shuffle_repeat_tests {
             server_id: None,
             server_name: String::new(),
             endpoint_urls: Vec::new(),
+            server_advertised_endpoints: Vec::new(),
+            server_magic_dns: None,
+            tailscale_status: tailscale::LocalTailscaleStatus::default(),
             discovered_servers: Vec::new(),
             explicit_connect_target: None,
             devices_poll_ticks: 0,
@@ -11061,7 +11830,8 @@ mod shuffle_repeat_tests {
         s.albums = vec![alb_post];
         s.tracks = vec![tr_elka, tr_hyper];
         s.artist_names.insert(ar_bjork_id.into(), "Björk".into());
-        s.artist_names.insert(ar_guest_id.into(), "Guest Feat".into());
+        s.artist_names
+            .insert(ar_guest_id.into(), "Guest Feat".into());
         s.album_titles.insert(alb_post_id.into(), "Post".into());
 
         let arts = HashMap::new();
@@ -11315,8 +12085,10 @@ mod shuffle_repeat_tests {
         assert_eq!(def_theme.accent.to_hex(), "#78BFE8");
         assert_ne!(def_theme.accent.to_hex(), "#4FC390");
 
-        let prefs_dir =
-            std::env::temp_dir().join(format!("harmonia_stage3_desk_{}", harmonia_shared::Uuid::new_v4()));
+        let prefs_dir = std::env::temp_dir().join(format!(
+            "harmonia_stage3_desk_{}",
+            harmonia_shared::Uuid::new_v4()
+        ));
         std::fs::create_dir_all(&prefs_dir).unwrap();
         let prefs_path = prefs_dir.join("prefs.json");
 
@@ -11344,9 +12116,10 @@ mod shuffle_repeat_tests {
         assert!(!ed.dirty);
         assert_eq!(ed.preview.accent.to_hex(), "#78BFE8");
 
-        // Low-contrast accent vs near-same background must fail validation cleanly
+        // Unrestricted Accent & Background: low-contrast colors are allowed and persisted without blocking
         ed.target = ThemeColorTarget::Accent;
-        assert!(ed.apply_hex("#080A0C").is_err());
+        assert!(ed.apply_hex("#080A0C").is_ok());
+        assert!(ed.preview.allow_low_contrast);
 
         // Save custom palette & persist
         ed.apply_hex("#64B5F6").unwrap();
@@ -11357,7 +12130,9 @@ mod shuffle_repeat_tests {
         assert!(!reloaded.saved_palettes.is_empty());
 
         // 3. Cropper & validation: valid PNG resize + corrupt/oversize localized error
-        let rgba: Vec<u8> = (0..(8 * 6)).flat_map(|i| [((i * 5) as u8), 160, 220, 255]).collect();
+        let rgba: Vec<u8> = (0..(8 * 6))
+            .flat_map(|i| [((i * 5) as u8), 160, 220, 255])
+            .collect();
         let crop = normalized_square_crop(8, 6, 0.5, 0.5, 0.8).unwrap();
         let png = crop_resize_encode_png(&rgba, 8, 6, crop, 64).unwrap();
         let info = inspect_image_bytes(&png).unwrap();
@@ -11396,7 +12171,8 @@ mod shuffle_repeat_tests {
             created_at: "t".into(),
             updated_at: "t".into(),
         });
-        s.artist_names.insert(ar_id.to_string(), "Desktop Artist".into());
+        s.artist_names
+            .insert(ar_id.to_string(), "Desktop Artist".into());
         s.albums.push(Album {
             id: alb_id,
             title: "Desktop Album".into(),
@@ -11409,7 +12185,8 @@ mod shuffle_repeat_tests {
             created_at: "t".into(),
             updated_at: "t".into(),
         });
-        s.album_titles.insert(alb_id.to_string(), "Desktop Album".into());
+        s.album_titles
+            .insert(alb_id.to_string(), "Desktop Album".into());
         let ok_track = Track {
             id: t_ok_id,
             title: "Available Song".into(),
@@ -11554,7 +12331,10 @@ mod shuffle_repeat_tests {
             .unwrap_err();
         assert!(matches!(
             err_rev,
-            SharedError::Conflict { current_revision: Some(4), .. }
+            SharedError::Conflict {
+                current_revision: Some(4),
+                ..
+            }
         ));
     }
 
@@ -11617,7 +12397,11 @@ mod shuffle_repeat_tests {
             "in-out property <length> motion-sheet-offset:",
             "in-out property <bool> motion-enable-scale:",
         ] {
-            assert!(theme_slint.contains(prop), "missing HarmoniaTheme prop: {}", prop);
+            assert!(
+                theme_slint.contains(prop),
+                "missing HarmoniaTheme prop: {}",
+                prop
+            );
         }
 
         // Scroll preservation on hierarchical views (grid stays mounted via visible: self.opacity > 0.01)
@@ -11645,19 +12429,25 @@ mod shuffle_repeat_tests {
         assert_eq!(light_prefs.appearance_mode, AppearanceMode::Light);
         assert_eq!(ed.preview.tone, harmonia_shared::theme::ThemeTone::Light);
 
-        // Light tone custom accent & background validation
+        // Unrestricted Accent & Background: any valid color is accepted on light or dark themes
         ed.target = ThemeColorTarget::Accent;
         assert!(ed.apply_hex("#1E4D72").is_ok());
-        assert!(ed.apply_hex("#EAEFF5").is_err()); // too pale on white
+        assert!(ed.apply_hex("#EAEFF5").is_ok()); // allowed even when low contrast
+        assert!(ed.apply_hex("#1E4D72").is_ok());
         ed.target = ThemeColorTarget::Background;
-        assert!(ed.apply_hex("#F0F4FA").is_ok());
-        assert!(ed.apply_hex("#101418").is_err()); // dark bg rejected for light tone
+        assert!(ed.apply_hex("#101418").is_ok()); // switches polarity automatically to dark
+        assert_eq!(ed.preview.tone, harmonia_shared::theme::ThemeTone::Dark);
+        assert!(ed.apply_hex("#F0F4FA").is_ok()); // switches polarity automatically to light
+        assert_eq!(ed.preview.tone, harmonia_shared::theme::ThemeTone::Light);
 
         let committed = ed.commit_preview().unwrap();
         i18n::save_theme_prefs(&prefs_path, &committed).unwrap();
         let reloaded = i18n::load_theme_prefs(Some(&prefs_path));
         assert_eq!(reloaded.appearance_mode, AppearanceMode::Light);
-        assert_eq!(reloaded.active.tone, harmonia_shared::theme::ThemeTone::Light);
+        assert_eq!(
+            reloaded.active.tone,
+            harmonia_shared::theme::ThemeTone::Light
+        );
         assert_eq!(reloaded.active.accent.to_hex(), "#1E4D72");
 
         // Reduced motion override & MotionSpec resolution
@@ -11674,8 +12464,14 @@ mod shuffle_repeat_tests {
         let ru = i18n::ui_copy(Locale::Ru);
         let en = i18n::ui_copy(Locale::En);
         assert_ne!(ru.appearance_mode_light, en.appearance_mode_light);
-        assert_ne!(ru.appearance_reduced_motion_label, en.appearance_reduced_motion_label);
-        assert_ne!(ru.theme_preset_pure_white_name, en.theme_preset_pure_white_name);
+        assert_ne!(
+            ru.appearance_reduced_motion_label,
+            en.appearance_reduced_motion_label
+        );
+        assert_ne!(
+            ru.theme_preset_pure_white_name,
+            en.theme_preset_pure_white_name
+        );
 
         let _ = std::fs::remove_dir_all(&prefs_dir);
     }

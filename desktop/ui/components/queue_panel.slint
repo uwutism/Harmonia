@@ -29,8 +29,8 @@ component QueueTrackRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.item.title;
 
-    animate background { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
-    animate border-color { duration: HarmoniaTheme.dur-state; easing: ease-in-out; }
+    animate background { duration: root.item.is_current ? HarmoniaTheme.dur-toggle : HarmoniaTheme.dur-hover; easing: ease-out; }
+    animate border-color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
 
     key-scope := FocusScope {
         width: 100%;
@@ -50,7 +50,7 @@ component QueueTrackRow inherits Rectangle {
         width: 3px;
         height: 26px;
         border-radius: 1.5px;
-        background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright;
+        background: HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary;
     }
 
     row-touch := TouchArea {
@@ -78,7 +78,7 @@ component QueueTrackRow inherits Rectangle {
                 width: 10px;
                 height: 10px;
                 icon-color: root.item.is_current
-                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                     : HarmoniaTheme.accent-hover;
             }
 
@@ -101,10 +101,10 @@ component QueueTrackRow inherits Rectangle {
                 font-size: 13px;
                 font-weight: root.item.is_current ? 600 : 500;
                 color: root.item.is_current
-                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-bright)
+                    ? (HarmoniaTheme.is-light ? HarmoniaTheme.accent-primary : HarmoniaTheme.accent-secondary)
                     : HarmoniaTheme.text-primary;
                 overflow: elide;
-                animate color { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+                animate color { duration: HarmoniaTheme.dur-toggle; easing: ease-out; }
             }
             Text {
                 text: root.item.artist != "" ? root.item.artist : HarmoniaStrings.unknown_artist;
@@ -130,7 +130,7 @@ component QueueTrackRow inherits Rectangle {
             background: del-touch.has-hover ? HarmoniaTheme.status-error-bg : transparent;
             accessible-role: button;
             accessible-label: HarmoniaStrings.queue_remove_label;
-            animate opacity { duration: HarmoniaTheme.dur-press; easing: ease-in-out; }
+            animate opacity { duration: HarmoniaTheme.dur-hover; easing: ease-out; }
 
             IconTrash {
                 x: (parent.width - 13px) / 2;
@@ -160,17 +160,19 @@ export component GlassQueuePanel inherits Rectangle {
 
     width: root.open ? (root.compact ? 268px : 308px) : 0px;
     opacity: root.open ? 1.0 : 0.0;
-    visible: self.width > 4px;
+    visible: root.open || self.opacity > 0.01;
     clip: true;
 
     animate width {
-        duration: HarmoniaTheme.reduced-motion ? 0ms : HarmoniaTheme.dur-panel;
+        duration: HarmoniaTheme.reduced-motion ? 0ms : HarmoniaTheme.dur-large-panel;
         easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
     }
-    animate opacity { duration: HarmoniaTheme.dur-panel; easing: ease-out; }
+    animate opacity { duration: HarmoniaTheme.dur-large-panel; easing: ease-out; }
 
     border-radius: HarmoniaTheme.radius-panel;
     background: HarmoniaTheme.glass-floating-bg;
+    border-width: root.open ? 1px : 0px;
+    border-color: HarmoniaTheme.border-subtle;
     backdrop-blur: root.open ? HarmoniaTheme.blur-floating : 0px;
     inner-shadow-offset-y: 1px;
     inner-shadow-blur: 12px;

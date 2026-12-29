@@ -6,7 +6,8 @@ use tokio::net::UdpSocket;
 
 use crate::error::SharedError;
 use crate::models::{
-    DiscoveredServer, DiscoveryBeacon, ServerHealth, DISCOVERY_DEFAULT_PORT, DISCOVERY_PROBE_MAGIC,
+    DiscoveredServer, DiscoveryBeacon, EndpointKind, ServerHealth, DISCOVERY_DEFAULT_PORT,
+    DISCOVERY_PROBE_MAGIC,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,17 +67,30 @@ pub fn normalize_http_server_url(raw: &str) -> Result<String, ServerUrlError> {
         }
     };
 
-    let parsed = url::Url::parse(&candidate)
+    let mut parsed = url::Url::parse(&candidate)
         .map_err(|e| ServerUrlError::Invalid(format!("{}: {}", trimmed, e)))?;
     if parsed.scheme() != "http" {
         return Err(ServerUrlError::UnsupportedScheme(
             parsed.scheme().to_string(),
         ));
     }
-    if parsed.host_str().map(|h| h.is_empty()).unwrap_or(true) {
+    let Some(host) = parsed.host_str() else {
+        return Err(ServerUrlError::Empty);
+    };
+    if host.is_empty() {
         return Err(ServerUrlError::Empty);
     }
-    Ok(candidate.trim_end_matches('/').to_string())
+    let stripped_host = host.trim_end_matches('.');
+    if stripped_host.is_empty() {
+        return Err(ServerUrlError::Empty);
+    }
+    if stripped_host.len() != host.len() {
+        let owned = stripped_host.to_string();
+        parsed
+            .set_host(Some(&owned))
+            .map_err(|e| ServerUrlError::Invalid(format!("{}: {}", trimmed, e)))?;
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
 
 /// Merges and deduplicates endpoint URLs while preserving priority order.
@@ -109,6 +123,7 @@ pub fn is_tailscale_endpoint(url: &str) -> bool {
     };
     let h = host
         .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.')
         .to_ascii_lowercase();
     if h.ends_with(".ts.net") {
         return true;
@@ -124,6 +139,76 @@ pub fn is_tailscale_endpoint(url: &str) -> bool {
         }
         Err(_) => false,
     }
+}
+
+/// Alias for [`is_tailscale_endpoint`].
+pub fn is_tailscale_url(url: &str) -> bool {
+    is_tailscale_endpoint(url)
+}
+
+/// Classifies an endpoint URL into its network transport kind.
+pub fn classify_endpoint_kind(url: &str) -> EndpointKind {
+    if is_loopback_host(url) {
+        return EndpointKind::Loopback;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return EndpointKind::Other;
+    };
+    let Some(host) = parsed.host_str() else {
+        return EndpointKind::Other;
+    };
+    let h = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if h.ends_with(".ts.net") {
+        return EndpointKind::TailscaleDns;
+    }
+    match h.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => {
+            let [a, b, _, _] = v4.octets();
+            if a == 100 && (b & 0xC0) == 64 {
+                EndpointKind::TailscaleIp
+            } else if v4.is_private() || v4.is_link_local() {
+                EndpointKind::Lan
+            } else {
+                EndpointKind::Other
+            }
+        }
+        Ok(IpAddr::V6(v6)) => {
+            let seg = v6.segments();
+            if seg[0] == 0xfd7a && seg[1] == 0x115c && seg[2] == 0xa1e0 {
+                EndpointKind::TailscaleIp
+            } else if (seg[0] & 0xfe00) == 0xfc00 || (seg[0] & 0xffc0) == 0xfe80 {
+                EndpointKind::Lan
+            } else {
+                EndpointKind::Other
+            }
+        }
+        Err(_) => EndpointKind::Other,
+    }
+}
+
+/// Normalizes, deduplicates, and stably prioritizes endpoints:
+/// `Lan` (0), `TailscaleDns` (1), `TailscaleIp` (2), `Other` (3), `Loopback` (4).
+pub fn prioritize_endpoints(urls: &[String]) -> Vec<String> {
+    let mut normalized = Vec::with_capacity(urls.len());
+    let mut seen = HashSet::new();
+    for raw in urls {
+        if let Ok(norm) = normalize_http_server_url(raw) {
+            if seen.insert(norm.clone()) {
+                normalized.push(norm);
+            }
+        }
+    }
+    normalized.sort_by_key(|u| match classify_endpoint_kind(u) {
+        EndpointKind::Lan => 0u8,
+        EndpointKind::TailscaleDns => 1u8,
+        EndpointKind::TailscaleIp => 2u8,
+        EndpointKind::Other => 3u8,
+        EndpointKind::Loopback => 4u8,
+    });
+    normalized
 }
 
 /// Returns `true` when `url` targets a private RFC1918 or link-local LAN IPv4 address
@@ -164,16 +249,12 @@ pub fn order_endpoints_for_network(
     if !prefer_tailscale_or_wan {
         return normalized;
     }
-    normalized.sort_by_key(|u| {
-        if is_tailscale_endpoint(u) {
-            0u8
-        } else if !is_rfc1918_lan_endpoint(u) && !is_loopback_host(u) {
-            1u8
-        } else if is_rfc1918_lan_endpoint(u) {
-            2u8
-        } else {
-            3u8
-        }
+    normalized.sort_by_key(|u| match classify_endpoint_kind(u) {
+        EndpointKind::TailscaleDns => 0u8,
+        EndpointKind::TailscaleIp => 1u8,
+        EndpointKind::Other => 2u8,
+        EndpointKind::Lan => 3u8,
+        EndpointKind::Loopback => 4u8,
     });
     normalized
 }
@@ -384,6 +465,18 @@ pub async fn discover_lan_servers(
         }
     }
 
+    for srv in grouped.values_mut() {
+        srv.endpoints = prioritize_endpoints(&srv.endpoints);
+        if let Some(best) = srv
+            .endpoints
+            .iter()
+            .find(|u| !is_loopback_host(u))
+            .or_else(|| srv.endpoints.first())
+        {
+            srv.primary_url = best.clone();
+        }
+    }
+
     grouped.into_values().collect()
 }
 
@@ -508,6 +601,15 @@ pub async fn resolve_server_endpoint_for_network(
             }
         }
     } else if candidates.len() > 1 {
+        let lan_flags: Vec<bool> = candidates
+            .iter()
+            .map(|u| classify_endpoint_kind(u) == EndpointKind::Lan)
+            .collect();
+        let mut remaining_lan_probes: usize = lan_flags.iter().filter(|&&b| b).count();
+        let use_lan_preference = !prefer_tailscale_or_wan
+            && remaining_lan_probes > 0
+            && remaining_lan_probes < candidates.len();
+
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(
             usize,
             Result<(String, ServerHealth), SharedError>,
@@ -524,38 +626,84 @@ pub async fn resolve_server_endpoint_for_network(
         }
         drop(tx);
 
-        while let Some((_idx, res)) = rx.recv().await {
-            match res {
-                Ok((norm_url, health)) => {
-                    if has_expected_id {
-                        if identity_matches(expected_server_id, &health) {
+        let mut pending_non_lan: Option<(String, ServerHealth)> = None;
+        let mut lan_deadline: Option<tokio::time::Instant> = None;
+
+        loop {
+            let received = if let Some(deadline) = lan_deadline {
+                match tokio::time::timeout_at(deadline, rx.recv()).await {
+                    Ok(opt) => opt,
+                    Err(_) => {
+                        if let Some((norm_url, health)) = pending_non_lan.take() {
                             for h in &handles {
                                 h.abort();
                             }
                             let merged = merge_endpoints(&norm_url, &candidates, &[]);
                             return Ok((norm_url, health, merged));
+                        }
+                        break;
+                    }
+                }
+            } else {
+                rx.recv().await
+            };
+
+            let Some((idx, res)) = received else {
+                if let Some((norm_url, health)) = pending_non_lan.take() {
+                    let merged = merge_endpoints(&norm_url, &candidates, &[]);
+                    return Ok((norm_url, health, merged));
+                }
+                break;
+            };
+
+            let is_lan = lan_flags.get(idx).copied().unwrap_or(false);
+            if is_lan {
+                remaining_lan_probes = remaining_lan_probes.saturating_sub(1);
+            }
+
+            match res {
+                Ok((norm_url, health)) => {
+                    let matches_id =
+                        !has_expected_id || identity_matches(expected_server_id, &health);
+                    if matches_id {
+                        if use_lan_preference && !is_lan && remaining_lan_probes > 0 {
+                            if pending_non_lan.is_none() {
+                                pending_non_lan = Some((norm_url, health));
+                                lan_deadline =
+                                    Some(tokio::time::Instant::now() + Duration::from_millis(200));
+                            }
                         } else {
-                            let actual_id = if health.server_id.trim().is_empty() {
-                                "<missing>".to_string()
-                            } else {
-                                health.server_id
-                            };
-                            mismatch = Some(EndpointResolutionError::ServerIdentityMismatch {
-                                expected_id: expected_server_id.unwrap_or_default().to_string(),
-                                actual_id,
-                                actual_name: health.server_name,
-                            });
+                            for h in &handles {
+                                h.abort();
+                            }
+                            let merged = merge_endpoints(&norm_url, &candidates, &[]);
+                            return Ok((norm_url, health, merged));
                         }
                     } else {
-                        for h in &handles {
-                            h.abort();
-                        }
-                        let merged = merge_endpoints(&norm_url, &candidates, &[]);
-                        return Ok((norm_url, health, merged));
+                        let actual_id = if health.server_id.trim().is_empty() {
+                            "<missing>".to_string()
+                        } else {
+                            health.server_id
+                        };
+                        mismatch = Some(EndpointResolutionError::ServerIdentityMismatch {
+                            expected_id: expected_server_id.unwrap_or_default().to_string(),
+                            actual_id,
+                            actual_name: health.server_name,
+                        });
                     }
                 }
                 Err(e) => {
                     last_err = Some(e.to_string());
+                }
+            }
+
+            if pending_non_lan.is_some() && remaining_lan_probes == 0 {
+                if let Some((norm_url, health)) = pending_non_lan.take() {
+                    for h in &handles {
+                        h.abort();
+                    }
+                    let merged = merge_endpoints(&norm_url, &candidates, &[]);
+                    return Ok((norm_url, health, merged));
                 }
             }
         }
@@ -849,5 +997,92 @@ mod tests {
 
         h_stalled.abort();
         h_ok.abort();
+    }
+
+    #[test]
+    fn normalize_magic_dns_trailing_dot_and_short_name() {
+        assert_eq!(
+            normalize_http_server_url("uwupc.tail738802.ts.net.").unwrap(),
+            "http://uwupc.tail738802.ts.net:8083"
+        );
+        assert_eq!(
+            normalize_http_server_url("http://uwupc.tail738802.ts.net.:8085").unwrap(),
+            "http://uwupc.tail738802.ts.net:8085"
+        );
+        assert_eq!(
+            normalize_http_server_url("uwupc").unwrap(),
+            "http://uwupc:8083"
+        );
+        assert_eq!(
+            normalize_http_server_url("http://uwupc.tail738802.ts.net.:8085/").unwrap(),
+            "http://uwupc.tail738802.ts.net:8085"
+        );
+        assert!(is_tailscale_endpoint(
+            "http://uwupc.tail738802.ts.net.:8085"
+        ));
+        assert!(is_tailscale_url("http://uwupc.tail738802.ts.net.:8085"));
+        assert!(is_tailscale_url("http://100.78.60.25:8085"));
+        assert!(!is_tailscale_url("http://192.168.1.50:8083"));
+    }
+
+    #[test]
+    fn classify_and_prioritize_endpoints() {
+        assert_eq!(
+            classify_endpoint_kind("http://192.168.1.50:8083"),
+            EndpointKind::Lan
+        );
+        assert_eq!(
+            classify_endpoint_kind("http://10.0.0.12:8083"),
+            EndpointKind::Lan
+        );
+        assert_eq!(
+            classify_endpoint_kind("http://uwupc.tail738802.ts.net.:8083"),
+            EndpointKind::TailscaleDns
+        );
+        assert_eq!(
+            classify_endpoint_kind("http://100.78.60.25:8083"),
+            EndpointKind::TailscaleIp
+        );
+        assert_eq!(
+            classify_endpoint_kind("http://[fd7a:115c:a1e0::1]:8083"),
+            EndpointKind::TailscaleIp
+        );
+        assert_eq!(
+            classify_endpoint_kind("http://127.0.0.1:8083"),
+            EndpointKind::Loopback
+        );
+        assert_eq!(
+            classify_endpoint_kind("http://music.example.com:8083"),
+            EndpointKind::Other
+        );
+
+        let raw = vec![
+            "http://127.0.0.1:8083".to_string(),
+            "http://music.example.com:8083".to_string(),
+            "http://100.78.60.25:8083".to_string(),
+            "http://uwupc.tail738802.ts.net.:8083".to_string(),
+            "http://192.168.1.50:8083".to_string(),
+            "http://100.78.60.25:8083/".to_string(),
+        ];
+        assert_eq!(
+            prioritize_endpoints(&raw),
+            vec![
+                "http://192.168.1.50:8083".to_string(),
+                "http://uwupc.tail738802.ts.net:8083".to_string(),
+                "http://100.78.60.25:8083".to_string(),
+                "http://music.example.com:8083".to_string(),
+                "http://127.0.0.1:8083".to_string(),
+            ]
+        );
+        assert_eq!(
+            order_endpoints_for_network(&raw, true),
+            vec![
+                "http://uwupc.tail738802.ts.net:8083".to_string(),
+                "http://100.78.60.25:8083".to_string(),
+                "http://music.example.com:8083".to_string(),
+                "http://192.168.1.50:8083".to_string(),
+                "http://127.0.0.1:8083".to_string(),
+            ]
+        );
     }
 }

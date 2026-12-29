@@ -71,7 +71,10 @@ fn extract_range_start(req: &str) -> Option<u64> {
     None
 }
 
-async fn wait_for_terminal(mgr: &DownloadManager, track_id: &str) -> harmonia_android::downloads::DownloadRecord {
+async fn wait_for_terminal(
+    mgr: &DownloadManager,
+    track_id: &str,
+) -> harmonia_android::downloads::DownloadRecord {
     for _ in 0..100 {
         if let Some(rec) = mgr.get_record(track_id) {
             if matches!(
@@ -95,7 +98,9 @@ async fn capabilities_fetch_parses_verified_profiles() {
         let (mut sock, _) = listener.accept().await.unwrap();
         let req = read_http_request(&mut sock).await;
         assert!(req.contains("GET /api/v1/downloads/capabilities"));
-        assert!(req.to_ascii_lowercase().contains("authorization: bearer test-tok"));
+        assert!(req
+            .to_ascii_lowercase()
+            .contains("authorization: bearer test-tok"));
 
         let body = r#"{"ffmpeg_available":true,"profiles":[{"id":"original","label":"Original","format":"source","bitrate_kbps":null},{"id":"mp3_320","label":"MP3 320 kbps","format":"mp3","bitrate_kbps":320}]}"#;
         let resp = format!(
@@ -203,7 +208,8 @@ async fn range_206_resume_commits_atomically_and_resolves_local_playback() {
     assert_eq!(fs::read(&final_path).unwrap(), payload);
 
     // Playback must resolve to file:// even when offline (empty base_url & token).
-    let (play_url, play_tok, _) = resolve_platform_play_target("", "", &sample_track("trk-1"), None);
+    let (play_url, play_tok, _) =
+        resolve_platform_play_target("", "", &sample_track("trk-1"), None);
     assert!(is_local_file_target(&play_url));
     assert!(play_tok.is_empty());
 

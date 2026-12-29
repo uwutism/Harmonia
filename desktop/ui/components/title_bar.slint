@@ -1,0 +1,213 @@
+import { HarmoniaTheme } from "../theme.slint";
+import { HarmoniaStrings } from "../strings.slint";
+
+export component HarmoniaTitleBar inherits Rectangle {
+    in property <string> app-title: "Harmonia";
+    in property <string> edition-badge: "";
+    in property <bool> window-maximized: false;
+    in property <bool> window-focused: true;
+    in property <bool> max-hovered: false;
+    in property <bool> max-pressed: false;
+
+    callback minimize-clicked();
+    callback maximize-clicked();
+    callback close-clicked();
+
+    height: 38px;
+    background: HarmoniaTheme.titlebar-bg;
+
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        spacing: 0px;
+
+        // Left Brand Strip (chibi emblem + app title + optional edition badge)
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            alignment: start;
+            opacity: root.window-focused ? 1.0 : 0.65;
+            animate opacity { duration: HarmoniaTheme.dur-state; easing: ease-out; }
+
+            Image {
+                y: (parent.height - 20px) / 2;
+                width: 20px;
+                height: 20px;
+                source: @image-url("../assets/harmonia_logo.png");
+                image-fit: contain;
+            }
+
+            Text {
+                text: root.app-title;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: HarmoniaTheme.titlebar-fg;
+                vertical-alignment: center;
+            }
+
+            if root.edition-badge != "": Rectangle {
+                y: (parent.height - 18px) / 2;
+                height: 18px;
+                width: badge-lbl.preferred-width + 12px;
+                border-radius: 5px;
+                background: HarmoniaTheme.accent-subtle-bg;
+                border-width: 1px;
+                border-color: HarmoniaTheme.accent-border;
+
+                badge-lbl := Text {
+                    x: 6px;
+                    width: parent.width - 12px;
+                    height: 100%;
+                    text: root.edition-badge;
+                    font-size: 10px;
+                    font-weight: 600;
+                    color: HarmoniaTheme.accent-primary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Empty center region — handled natively as HTCAPTION for drag, double-click & Aero Snap
+        Rectangle {
+            horizontal-stretch: 1;
+            background: transparent;
+        }
+
+        // Right Window Caption Buttons (3 × 46px = 138px, matching window_chrome.rs hit-test rects)
+        HorizontalLayout {
+            width: 138px;
+            spacing: 0px;
+
+            // Minimize
+            Rectangle {
+                width: 46px;
+                height: 100%;
+                background: min-touch.pressed
+                    ? HarmoniaTheme.selection-background
+                    : (min-touch.has-hover ? HarmoniaTheme.surface-hover : transparent);
+                animate background { duration: min-touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-hover; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: HarmoniaStrings.window_minimize;
+
+                min-touch := TouchArea {
+                    mouse-cursor: default;
+                    clicked => { root.minimize-clicked(); }
+                }
+
+                Rectangle {
+                    x: (parent.width - 10px) / 2;
+                    y: (parent.height - 1px) / 2;
+                    width: 10px;
+                    height: 1px;
+                    background: HarmoniaTheme.titlebar-fg;
+                    opacity: root.window-focused ? 0.9 : 0.55;
+                }
+            }
+
+            // Maximize / Restore (native WM_NCHITTEST returns HTMAXBUTTON here for Win11 Snap Layouts)
+            Rectangle {
+                width: 46px;
+                height: 100%;
+                background: root.max-pressed
+                    ? HarmoniaTheme.selection-background
+                    : (root.max-hovered ? HarmoniaTheme.surface-hover : transparent);
+                animate background { duration: root.max-pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-hover; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: root.window-maximized ? HarmoniaStrings.window_restore : HarmoniaStrings.window_maximize;
+
+                max-touch := TouchArea {
+                    mouse-cursor: default;
+                    clicked => { root.maximize-clicked(); }
+                }
+
+                // Single square when unmaximized; overlapping double square when maximized
+                if !root.window-maximized: Rectangle {
+                    x: (parent.width - 10px) / 2;
+                    y: (parent.height - 10px) / 2;
+                    width: 10px;
+                    height: 10px;
+                    border-width: 1px;
+                    border-color: HarmoniaTheme.titlebar-fg;
+                    background: transparent;
+                    opacity: root.window-focused ? 0.9 : 0.55;
+                }
+
+                if root.window-maximized: Rectangle {
+                    x: (parent.width - 11px) / 2;
+                    y: (parent.height - 11px) / 2;
+                    width: 11px;
+                    height: 11px;
+                    opacity: root.window-focused ? 0.9 : 0.55;
+
+                    Rectangle {
+                        x: 2px;
+                        y: 0px;
+                        width: 9px;
+                        height: 9px;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.titlebar-fg;
+                        background: transparent;
+                    }
+                    Rectangle {
+                        x: 0px;
+                        y: 2px;
+                        width: 9px;
+                        height: 9px;
+                        border-width: 1px;
+                        border-color: HarmoniaTheme.titlebar-fg;
+                        background: HarmoniaTheme.titlebar-bg;
+                    }
+                }
+            }
+
+            // Close
+            Rectangle {
+                width: 46px;
+                height: 100%;
+                background: close-touch.pressed
+                    ? HarmoniaTheme.status-error
+                    : (close-touch.has-hover ? #C42B1C : transparent);
+                animate background { duration: close-touch.pressed ? HarmoniaTheme.dur-press : HarmoniaTheme.dur-hover; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: HarmoniaStrings.window_close;
+
+                close-touch := TouchArea {
+                    mouse-cursor: default;
+                    clicked => { root.close-clicked(); }
+                }
+
+                Path {
+                    x: (parent.width - 10px) / 2;
+                    y: (parent.height - 10px) / 2;
+                    width: 10px;
+                    height: 10px;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 10;
+                    viewbox-height: 10;
+                    stroke: (close-touch.has-hover || close-touch.pressed) ? #FFFFFF : HarmoniaTheme.titlebar-fg;
+                    stroke-width: 1.15px;
+                    fill: transparent;
+                    opacity: (close-touch.has-hover || close-touch.pressed || root.window-focused) ? 0.95 : 0.55;
+                    MoveTo { x: 0; y: 0; }
+                    LineTo { x: 10; y: 10; }
+                    MoveTo { x: 10; y: 0; }
+                    LineTo { x: 0; y: 10; }
+                }
+            }
+        }
+    }
+
+    // Subtle bottom hairline separator between title bar and shell canvas
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: 100%;
+        height: 1px;
+        background: HarmoniaTheme.divider;
+    }
+}

@@ -36,7 +36,10 @@ async fn embedded_server_lifecycle_and_endpoints() {
         .expect("start_embedded should succeed");
 
     assert!(handle.port > 0, "ephemeral port should be assigned");
-    assert!(!handle.server_id.is_empty(), "server_id should be populated");
+    assert!(
+        !handle.server_id.is_empty(),
+        "server_id should be populated"
+    );
     let base_url = handle.local_url();
     assert_eq!(base_url, format!("http://127.0.0.1:{}", handle.port));
 

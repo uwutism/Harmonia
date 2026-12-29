@@ -164,7 +164,7 @@ export global HarmoniaStrings {
     in-out property <string> settings_status_ready: "Готово";
     in-out property <string> settings_reconnect: "Переподключить";
     in-out property <string> settings_save_connect: "Сохранить и подключить";
-    in-out property <string> settings_discover_btn: "Найти в сети";
+    in-out property <string> settings_discover_btn: "Найти (LAN / Tailscale)";
     in-out property <string> settings_disconnect_btn: "Сбросить токен";
     in-out property <string> settings_server_identity_prefix: "Сервер: ";
     in-out property <string> settings_library_title: "Медиатека и воспроизведение";
@@ -203,6 +203,10 @@ export global HarmoniaStrings {
     in-out property <string> appearance_custom_palettes_label: "Пользовательские палитры";
     in-out property <string> theme_preset_default_name: "Графит (тёмная)";
     in-out property <string> theme_preset_default_desc: "Тёмный графит с матовым стеклом и мягким синим акцентом";
+    in-out property <string> theme_preset_soft_white_name: "Мягкий белый";
+    in-out property <string> theme_preset_soft_white_desc: "Рекомендуемая светлая тема без резкой яркости";
+    in-out property <string> theme_preset_pearl_name: "Жемчуг";
+    in-out property <string> theme_preset_pearl_desc: "Прохладные жемчужно-серые слои и мягкие тени";
     in-out property <string> theme_preset_pure_white_name: "Чисто белая";
     in-out property <string> theme_preset_pure_white_desc: "Контрастная белая поверхность без размытия";
     in-out property <string> theme_preset_soft_light_name: "Мягкий свет";
@@ -211,14 +215,28 @@ export global HarmoniaStrings {
     in-out property <string> theme_preset_light_glass_desc: "Полупрозрачное холодное стекло на светлой базе";
     in-out property <string> theme_target_accent: "Акцент";
     in-out property <string> theme_target_bg: "Фон";
+    in-out property <string> theme_slots_label: "Цветовые слоты (21)";
     in-out property <string> theme_hex_label: "HEX (#RRGGBB)";
+    in-out property <string> theme_hsl_label: "HSL";
+    in-out property <string> theme_reset_slot_btn: "Сбросить цвет";
     in-out property <string> theme_save_btn: "Сохранить тему";
     in-out property <string> theme_cancel_preview_btn: "Отменить";
-    in-out property <string> theme_reset_btn: "Сбросить по умолчанию";
+    in-out property <string> theme_reset_btn: "Сбросить тему";
     in-out property <string> theme_preview_notice: "Предпросмотр активен (изменения не сохранены)";
     in-out property <string> theme_palettes_label: "Сохранённые палитры";
     in-out property <string> theme_palette_name_placeholder: "Название пользовательской палитры";
     in-out property <string> theme_save_palette_btn: "Сохранить палитру";
+    in-out property <string> theme_rename_palette_btn: "Переименовать";
+    in-out property <string> theme_duplicate_palette_btn: "Дублировать";
+    in-out property <string> theme_contrast_label: "Контрастность (WCAG)";
+    in-out property <string> theme_contrast_preview_btn: "Предпросмотр";
+    in-out property <string> theme_contrast_apply_btn: "Применить";
+    in-out property <string> theme_contrast_keep_btn: "Оставить мои цвета";
+    in-out property <string> theme_contrast_ok: "Контраст соответствует рекомендациям WCAG AA.";
+    in-out property <string> window_minimize: "Свернуть";
+    in-out property <string> window_maximize: "Развернуть";
+    in-out property <string> window_restore: "Восстановить";
+    in-out property <string> window_close: "Закрыть";
 
     // Queue Panel
     in-out property <string> queue_title: "Очередь";
@@ -314,4 +332,16 @@ export global HarmoniaStrings {
     in-out property <string> dialog_meta_confirm_write_btn: "Подтвердить запись в файл";
     in-out property <string> dialog_meta_saving: "Сохранение...";
     in-out property <string> dialog_meta_back: "Назад";
+
+    // Tailscale status & actions
+    in-out property <string> tailscale_title: "Tailscale";
+    in-out property <string> tailscale_refresh: "Обновить";
+    in-out property <string> tailscale_copy: "Копировать";
+    in-out property <string> tailscale_connected_label: "Подключён";
+    in-out property <string> tailscale_disconnected_label: "Отключён";
+    in-out property <string> tailscale_not_installed_label: "Не установлен";
+    in-out property <string> tailscale_needs_login_label: "Требуется вход";
+    in-out property <string> tailscale_action_connect: "Подключить";
+    in-out property <string> tailscale_action_install: "Установить";
+    in-out property <string> tailscale_hint_devices: "Доступ через Tailscale для удалённого сопряжения";
 }

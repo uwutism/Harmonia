@@ -205,9 +205,7 @@ pub fn split_artists(s: &str) -> Vec<String> {
 }
 
 fn clean_opt_text(value: Option<&str>) -> Option<String> {
-    value
-        .map(normalize_display_text)
-        .filter(|s| !s.is_empty())
+    value.map(normalize_display_text).filter(|s| !s.is_empty())
 }
 
 fn parse_year_opt(date: Option<&str>) -> Option<i32> {
@@ -321,14 +319,13 @@ impl LiteScanResult {
 
 /// Scans `folder` recursively (read-only) for audio files, extracts metadata and artwork
 /// into `cache_dir/art_cache`, and builds `Artist`, `Album`, and `Track` models.
-pub fn scan_music_folder(
-    folder: &Path,
-    cache_dir: &Path,
-    prev_tracks: &[Track],
-) -> LiteScanResult {
+pub fn scan_music_folder(folder: &Path, cache_dir: &Path, prev_tracks: &[Track]) -> LiteScanResult {
     let mut result = LiteScanResult::default();
     if !folder.exists() || !folder.is_dir() {
-        let msg = format!("Music folder does not exist or is not a directory: {}", folder.display());
+        let msg = format!(
+            "Music folder does not exist or is not a directory: {}",
+            folder.display()
+        );
         eprintln!("[lite_library] {msg}");
         result.error_count += 1;
         result.errors.push(msg);
@@ -535,7 +532,9 @@ pub fn scan_music_folder(
         std::thread::scope(|scope| {
             let handles: Vec<_> = chunks
                 .into_iter()
-                .map(|chunk| scope.spawn(move || chunk.into_iter().map(&extract_one).collect::<Vec<_>>()))
+                .map(|chunk| {
+                    scope.spawn(move || chunk.into_iter().map(&extract_one).collect::<Vec<_>>())
+                })
                 .collect();
             for handle in handles {
                 if let Ok(mut part) = handle.join() {
@@ -649,17 +648,18 @@ pub fn scan_music_folder(
         if album_cover_path.is_some() {
             written_album_art.insert(album_id);
         }
-        let art_payload: Option<(Vec<u8>, String)> = if album_cover_path.is_some() && embedded_art.is_none() {
-            None
-        } else {
-            embedded_art.or_else(|| {
-                folder_cover_cache
-                    .entry(parent_dir.to_path_buf())
-                    .or_insert_with(|| find_folder_cover(parent_dir))
-                    .as_ref()
-                    .map(|(bytes, mime)| (bytes.clone(), (*mime).to_string()))
-            })
-        };
+        let art_payload: Option<(Vec<u8>, String)> =
+            if album_cover_path.is_some() && embedded_art.is_none() {
+                None
+            } else {
+                embedded_art.or_else(|| {
+                    folder_cover_cache
+                        .entry(parent_dir.to_path_buf())
+                        .or_insert_with(|| find_folder_cover(parent_dir))
+                        .as_ref()
+                        .map(|(bytes, mime)| (bytes.clone(), (*mime).to_string()))
+                })
+            };
 
         if let Some((bytes, mime)) = art_payload {
             let ext = extension_for_mime(&mime);
@@ -762,8 +762,7 @@ fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String>
     let data = serde_json::to_vec_pretty(value)
         .map_err(|e| format!("serialize {}: {e}", path.display()))?;
     let tmp_path = path.with_extension("json.tmp");
-    std::fs::write(&tmp_path, data)
-        .map_err(|e| format!("write {}: {e}", tmp_path.display()))?;
+    std::fs::write(&tmp_path, data).map_err(|e| format!("write {}: {e}", tmp_path.display()))?;
     std::fs::rename(&tmp_path, path)
         .map_err(|e| format!("rename {} -> {}: {e}", tmp_path.display(), path.display()))
 }
@@ -983,11 +982,8 @@ pub fn reorder_tracks(
         .find(|r| r.playlist.id == playlist_id)
         .ok_or_else(|| format!("Playlist {playlist_id} not found"))?;
 
-    let mut by_id: HashMap<Uuid, PlaylistTrackEntry> = rec
-        .entries
-        .drain(..)
-        .map(|e| (e.id, e))
-        .collect();
+    let mut by_id: HashMap<Uuid, PlaylistTrackEntry> =
+        rec.entries.drain(..).map(|e| (e.id, e)).collect();
     let mut reordered = Vec::with_capacity(by_id.len());
     for id in entry_ids {
         if let Some(mut entry) = by_id.remove(id) {
@@ -1047,7 +1043,10 @@ pub fn resolve_playlist_detail(
     playlist_id: Uuid,
     catalog: &LiteCatalog,
 ) -> Option<PlaylistDetail> {
-    let rec = store.playlists.iter().find(|r| r.playlist.id == playlist_id)?;
+    let rec = store
+        .playlists
+        .iter()
+        .find(|r| r.playlist.id == playlist_id)?;
     let available: HashSet<Uuid> = catalog
         .tracks
         .iter()
