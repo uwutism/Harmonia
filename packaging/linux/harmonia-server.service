@@ -1,0 +1,14 @@
+[Unit]
+Description=Harmonia Music Streaming Server
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/harmonia-server
+Restart=on-failure
+RestartSec=5
+WorkingDirectory=/var/lib/harmonia
+
+[Install]
+WantedBy=multi-user.target

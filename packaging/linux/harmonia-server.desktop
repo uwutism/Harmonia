@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harmonia Desktop Server
+Comment=Harmonia music player with embedded local streaming server
+Exec=harmonia-desktop-server %U
+Icon=harmonia
+Terminal=false
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=harmonia-desktop-server
+Keywords=music;player;server;streaming;harmonia;tailscale;

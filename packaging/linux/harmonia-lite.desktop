@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harmonia Lite
+Comment=Standalone offline local music player
+Exec=harmonia-desktop-lite %U
+Icon=harmonia
+Terminal=false
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=harmonia-desktop-lite
+Keywords=music;player;offline;local;flac;harmonia;

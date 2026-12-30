@@ -24,7 +24,13 @@ pub enum RendererPolicy {
 impl RendererPolicy {
     pub fn label(&self) -> String {
         match self {
-            Self::RequireSkiaD3d => "skia (winit+d3d12)".to_string(),
+            Self::RequireSkiaD3d => {
+                if cfg!(target_os = "windows") {
+                    "skia (winit+d3d12)".to_string()
+                } else {
+                    "skia (winit+gpu)".to_string()
+                }
+            }
             Self::RequireSkiaSoftware => "skia-software (winit+cpu, low-ram)".to_string(),
             Self::ExplicitOverride(spec) => format!("explicit({spec})"),
         }
@@ -193,6 +199,7 @@ pub fn attach_renderer_verifier<C: ComponentHandle>(
                         "[harmonia-desktop] runtime GraphicsAPI setup: NativeOpenGL (policy={})",
                         policy_clone.label()
                     );
+                    #[cfg(target_os = "windows")]
                     if matches!(policy_clone, RendererPolicy::RequireSkiaD3d) {
                         eprintln!(
                             "[harmonia-desktop] ERROR: Unexpected OpenGL renderer detected under RequireSkiaD3d policy!"
@@ -254,8 +261,13 @@ pub fn verify_post_show_graphics_backend(
                 eprintln!("[harmonia-desktop] ERROR: {msg}");
                 return Err(msg);
             }
+            #[cfg(target_os = "windows")]
             eprintln!(
                 "[harmonia-desktop] active renderer verified: Slint Skia (Winit + WGPU Direct3D 12) | {probe}"
+            );
+            #[cfg(not(target_os = "windows"))]
+            eprintln!(
+                "[harmonia-desktop] active renderer verified: Slint Skia (Winit GPU) | {probe}"
             );
             Ok(probe)
         }

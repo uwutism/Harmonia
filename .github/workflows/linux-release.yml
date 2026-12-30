@@ -1,0 +1,164 @@
+name: Linux Release & Packaging
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version string (e.g. 0.2.0)"
+        required: false
+        default: "0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (x86_64, ubuntu-22.04 glibc 2.35)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ github.event.inputs.version }}" ]]; then
+            VER="${{ github.event.inputs.version }}"
+          else
+            VER="0.2.0"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang libclang-dev cmake ninja-build \
+            libasound2-dev libfontconfig1-dev libfreetype6-dev \
+            libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev \
+            libssl-dev libsqlite3-dev fuse libfuse2 desktop-file-utils
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Run unit tests (shared, server, desktop)
+        run: |
+          cargo test -p harmonia-shared
+          cargo test -p harmonia --lib
+          cargo test -p harmonia-desktop --bin harmonia-desktop
+
+      - name: Build all Linux release binaries
+        run: |
+          mkdir -p dist
+          cargo build --release -p harmonia
+          cp target/release/harmonia dist/harmonia-server
+
+          cargo build --release -p harmonia-desktop
+          cp target/release/harmonia-desktop dist/harmonia-desktop-client
+
+          cargo build --release -p harmonia-desktop --features lite
+          cp target/release/harmonia-desktop dist/harmonia-desktop-lite
+
+          cargo build --release -p harmonia-desktop --features embedded-server
+          cp target/release/harmonia-desktop dist/harmonia-desktop-server
+
+          strip dist/harmonia-server dist/harmonia-desktop-client dist/harmonia-desktop-lite dist/harmonia-desktop-server || true
+          ls -lh dist
+
+      - name: Build portable .tar.gz bundle
+        env:
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p out
+          STAGE="harmonia-${VER}-linux-x86_64"
+          mkdir -p "${STAGE}/bin" "${STAGE}/share/applications" "${STAGE}/share/icons" "${STAGE}/share/harmonia" "${STAGE}/systemd"
+          cp dist/harmonia-desktop-client dist/harmonia-desktop-lite dist/harmonia-desktop-server dist/harmonia-server "${STAGE}/bin/"
+          cp packaging/linux/*.desktop "${STAGE}/share/applications/"
+          cp desktop/ui/assets/harmonia_logo.png "${STAGE}/share/icons/harmonia.png"
+          cp server/config.example.toml "${STAGE}/share/harmonia/"
+          cp packaging/linux/harmonia-server.service "${STAGE}/systemd/"
+          cp packaging/linux/install.sh packaging/linux/uninstall.sh LICENSE README.md "${STAGE}/"
+          chmod +x "${STAGE}/install.sh" "${STAGE}/uninstall.sh"
+          tar -czf "out/${STAGE}.tar.gz" "${STAGE}"
+
+      - name: Build .deb and .rpm packages via nfpm
+        env:
+          HARMONIA_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          NFPM_VER="2.41.3"
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_x86_64.tar.gz" | tar -xz -C /tmp nfpm
+          /tmp/nfpm package -f packaging/linux/nfpm.yaml -p deb -t "out/harmonia_${HARMONIA_VERSION}_amd64.deb"
+          /tmp/nfpm package -f packaging/linux/nfpm.yaml -p rpm -t "out/harmonia-${HARMONIA_VERSION}-1.x86_64.rpm"
+
+      - name: Build AppImage bundles (Client, Lite, Desktop Server)
+        env:
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          APPIMAGETOOL="/tmp/appimagetool-x86_64.AppImage"
+          curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$APPIMAGETOOL"
+          chmod +x "$APPIMAGETOOL"
+
+          build_appimage() {
+            local bin="$1"
+            local desktop="$2"
+            local label="$3"
+            local appdir="/tmp/AppDir-${label}"
+            rm -rf "$appdir"
+            mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
+            cp "dist/${bin}" "$appdir/usr/bin/${bin}"
+            chmod 755 "$appdir/usr/bin/${bin}"
+            cp "packaging/linux/${desktop}" "$appdir/${desktop}"
+            cp "packaging/linux/${desktop}" "$appdir/usr/share/applications/${desktop}"
+            cp desktop/ui/assets/harmonia_logo.png "$appdir/harmonia.png"
+            cp desktop/ui/assets/harmonia_logo.png "$appdir/usr/share/icons/hicolor/256x256/apps/harmonia.png"
+            ln -sf "harmonia.png" "$appdir/.DirIcon"
+            cat > "$appdir/AppRun" <<EOF
+          #!/bin/sh
+          HERE="\$(dirname "\$(readlink -f "\$0")")"
+          exec "\$HERE/usr/bin/${bin}" "\$@"
+          EOF
+            chmod 755 "$appdir/AppRun"
+            ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$appdir" "out/Harmonia-${label}-${VER}-x86_64.AppImage"
+          }
+
+          build_appimage "harmonia-desktop-client" "harmonia-client.desktop" "Desktop-Client"
+          build_appimage "harmonia-desktop-lite" "harmonia-lite.desktop" "Desktop-Lite"
+          build_appimage "harmonia-desktop-server" "harmonia-server.desktop" "Desktop-Server"
+
+      - name: Generate SHA256SUMS-linux.txt
+        run: |
+          cd out
+          sha256sum * > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmonia-linux-${{ steps.meta.outputs.version }}
+          path: out/*
+
+      - name: Attach Linux packages to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF#refs/tags/}" out/* --clobber

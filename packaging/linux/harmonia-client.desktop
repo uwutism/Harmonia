@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harmonia Client
+Comment=Connect to a Harmonia music server over LAN or Tailscale
+Exec=harmonia-desktop-client %U
+Icon=harmonia
+Terminal=false
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=harmonia-desktop-client
+Keywords=music;player;streaming;harmonia;tailscale;

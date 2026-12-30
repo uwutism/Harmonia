@@ -63,6 +63,7 @@ pub fn validate_music_folder_local(
     }
 
     let lower = disp.to_lowercase();
+    #[cfg(target_os = "windows")]
     for env_key in [
         "WINDIR",
         "SystemRoot",
@@ -80,6 +81,15 @@ pub fn validate_music_folder_local(
             {
                 return Err(FolderValidationError::SystemOrRoot(disp));
             }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    for sys_dir in [
+        "/proc", "/sys", "/dev", "/boot", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64",
+    ] {
+        if disp == sys_dir || disp.starts_with(&format!("{sys_dir}/")) {
+            return Err(FolderValidationError::SystemOrRoot(disp));
         }
     }
 
@@ -140,9 +150,68 @@ fn pick_native_dialog(
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (title, initial_dir, pick_folders);
-        Err("Native file picker is only supported on Windows in this build".to_string())
+        unix_open_dialog(title, initial_dir, pick_folders)
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn unix_open_dialog(
+    title: &str,
+    initial_dir: Option<&Path>,
+    pick_folders: bool,
+) -> Result<Option<PathBuf>, String> {
+    use std::process::Command;
+
+    let init_arg = initial_dir
+        .filter(|p| p.exists() && p.is_dir())
+        .map(|p| p.to_string_lossy().to_string());
+
+    // 1. Try zenity (GNOME, XFCE, Cinnamon, MATE, most GTK desktops)
+    for bin in ["zenity", "qarma"] {
+        let mut cmd = Command::new(bin);
+        cmd.arg("--file-selection").arg(format!("--title={title}"));
+        if pick_folders {
+            cmd.arg("--directory");
+        } else {
+            cmd.arg("--file-filter=Images | *.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG *.WEBP");
+        }
+        if let Some(ref dir) = init_arg {
+            let sep = if dir.ends_with('/') { "" } else { "/" };
+            cmd.arg(format!("--filename={dir}{sep}"));
+        }
+        if let Ok(output) = cmd.output() {
+            if output.status.success() {
+                let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                return Ok((!raw.is_empty()).then(|| PathBuf::from(raw)));
+            }
+            if output.status.code() == Some(1) {
+                return Ok(None);
+            }
+        }
+    }
+
+    // 2. Try kdialog (KDE Plasma, SteamOS)
+    let mut kcmd = Command::new("kdialog");
+    kcmd.arg("--title").arg(title);
+    if pick_folders {
+        kcmd.arg("--getexistingdirectory")
+            .arg(init_arg.as_deref().unwrap_or("."));
+    } else {
+        kcmd.arg("--getopenfilename")
+            .arg(init_arg.as_deref().unwrap_or("."))
+            .arg("*.png *.jpg *.jpeg *.webp|Images (*.png *.jpg *.jpeg *.webp)");
+    }
+    if let Ok(output) = kcmd.output() {
+        if output.status.success() {
+            let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return Ok((!raw.is_empty()).then(|| PathBuf::from(raw)));
+        }
+        if output.status.code() == Some(1) {
+            return Ok(None);
+        }
+    }
+
+    Err("No native file dialog helper found (install zenity or kdialog)".to_string())
 }
 
 #[cfg(target_os = "windows")]

@@ -1,0 +1,87 @@
+# Maintainer: uwutism <https://github.com/uwutism/Harmonia>
+pkgname=harmonia
+pkgver=0.2.1
+pkgrel=1
+pkgdesc="Cross-platform music player and self-hosted streaming server (Desktop Client, Lite, Embedded Server, and headless Server)"
+arch=('x86_64')
+url="https://github.com/uwutism/Harmonia"
+license=('GPL-3.0-or-later')
+depends=(
+    'alsa-lib'
+    'fontconfig'
+    'freetype2'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'libglvnd'
+    'dbus'
+    'sqlite'
+    'wayland'
+    'libx11'
+    'libxcb'
+)
+optdepends=(
+    'ffmpeg: audio transcoding for remote streaming'
+    'tailscale: automatic mesh VPN discovery and multi-endpoint roaming'
+    'zenity: native GTK folder and cover image picker dialogs'
+    'kdialog: native KDE folder and cover image picker dialogs'
+    'org.freedesktop.secrets: encrypted API token storage via OS keyring'
+)
+makedepends=(
+    'cargo'
+    'clang'
+    'cmake'
+    'ninja'
+    'pkgconf'
+)
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/uwutism/Harmonia/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "Harmonia-${pkgver}"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "Harmonia-${pkgver}"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+
+    cargo build --frozen --release -p harmonia
+    cp target/release/harmonia target/release/harmonia-server
+
+    cargo build --frozen --release -p harmonia-desktop
+    cp target/release/harmonia-desktop target/release/harmonia-desktop-client
+
+    cargo build --frozen --release -p harmonia-desktop --features lite
+    cp target/release/harmonia-desktop target/release/harmonia-desktop-lite
+
+    cargo build --frozen --release -p harmonia-desktop --features embedded-server
+    cp target/release/harmonia-desktop target/release/harmonia-desktop-server
+}
+
+check() {
+    cd "Harmonia-${pkgver}"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen -p harmonia-shared
+    cargo test --frozen -p harmonia --lib
+    cargo test --frozen -p harmonia-desktop --bin harmonia-desktop
+}
+
+package() {
+    cd "Harmonia-${pkgver}"
+
+    install -Dm755 target/release/harmonia-server "${pkgdir}/usr/bin/harmonia-server"
+    install -Dm755 target/release/harmonia-desktop-client "${pkgdir}/usr/bin/harmonia-desktop-client"
+    install -Dm755 target/release/harmonia-desktop-lite "${pkgdir}/usr/bin/harmonia-desktop-lite"
+    install -Dm755 target/release/harmonia-desktop-server "${pkgdir}/usr/bin/harmonia-desktop-server"
+
+    install -Dm644 packaging/linux/harmonia-client.desktop "${pkgdir}/usr/share/applications/harmonia-client.desktop"
+    install -Dm644 packaging/linux/harmonia-lite.desktop "${pkgdir}/usr/share/applications/harmonia-lite.desktop"
+    install -Dm644 packaging/linux/harmonia-server.desktop "${pkgdir}/usr/share/applications/harmonia-server.desktop"
+
+    install -Dm644 desktop/ui/assets/harmonia_logo.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/harmonia.png"
+    install -Dm644 packaging/linux/harmonia-server.service "${pkgdir}/usr/lib/systemd/system/harmonia-server.service"
+    install -Dm644 server/config.example.toml "${pkgdir}/usr/share/harmonia/config.example.toml"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

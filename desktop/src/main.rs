@@ -154,6 +154,38 @@ fn detect_os_prefers_dark() -> Option<bool> {
 
 #[cfg(not(target_os = "windows"))]
 fn detect_os_prefers_dark() -> Option<bool> {
+    if let Ok(out) = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+        .output()
+    {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+            if s.contains("prefer-dark") {
+                return Some(true);
+            }
+            if s.contains("prefer-light") {
+                return Some(false);
+            }
+        }
+    }
+    if let Ok(theme) = std::env::var("GTK_THEME") {
+        let lower = theme.to_ascii_lowercase();
+        if lower.contains("dark") {
+            return Some(true);
+        }
+        if lower.contains("light") {
+            return Some(false);
+        }
+    }
+    if let Ok(colorfgbg) = std::env::var("COLORFGBG") {
+        if let Some(bg) = colorfgbg
+            .rsplit(';')
+            .next()
+            .and_then(|v| v.parse::<u8>().ok())
+        {
+            return Some(bg <= 6 || bg == 8);
+        }
+    }
     None
 }
 
@@ -189,6 +221,17 @@ fn detect_os_reduced_motion() -> bool {
 
 #[cfg(not(target_os = "windows"))]
 fn detect_os_reduced_motion() -> bool {
+    if let Ok(out) = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .output()
+    {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            if s.trim().eq_ignore_ascii_case("false") {
+                return true;
+            }
+        }
+    }
     false
 }
 
@@ -933,6 +976,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- Edition Badge & Custom Title Bar Controls ----
+    app.set_use_custom_title_bar(cfg!(target_os = "windows"));
     app.set_edition_badge(
         if cfg!(feature = "lite") {
             "Lite"
@@ -10125,6 +10169,7 @@ mod qr_tests {
         }
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
     fn windows_credential_manager_keyring_roundtrip_isolated_entry() {
         let user = format!("harmonia_v3_unit_{}", std::process::id());

@@ -1,0 +1,80 @@
+name: "harmonia"
+arch: "amd64"
+platform: "linux"
+version: "${HARMONIA_VERSION}"
+section: "sound"
+priority: "optional"
+maintainer: "uwutism <https://github.com/uwutism/Harmonia>"
+description: |
+  Harmonia cross-platform music player and self-hosted streaming server.
+  Includes Desktop Client, Desktop Lite (offline), Desktop Server (embedded),
+  and headless harmonia-server with Tailscale multi-endpoint support.
+homepage: "https://github.com/uwutism/Harmonia"
+license: "GPL-3.0-or-later"
+
+depends:
+  - libasound2
+  - libfontconfig1
+  - libfreetype6
+  - libxkbcommon0
+  - libgl1
+
+overrides:
+  rpm:
+    depends:
+      - alsa-lib
+      - fontconfig
+      - freetype
+      - libxkbcommon
+      - mesa-libGL
+
+recommends:
+  - ffmpeg
+  - zenity
+  - tailscale
+
+contents:
+  - src: dist/harmonia-desktop-client
+    dst: /usr/bin/harmonia-desktop-client
+    file_info:
+      mode: 0755
+  - src: dist/harmonia-desktop-lite
+    dst: /usr/bin/harmonia-desktop-lite
+    file_info:
+      mode: 0755
+  - src: dist/harmonia-desktop-server
+    dst: /usr/bin/harmonia-desktop-server
+    file_info:
+      mode: 0755
+  - src: dist/harmonia-server
+    dst: /usr/bin/harmonia-server
+    file_info:
+      mode: 0755
+  - src: packaging/linux/harmonia-client.desktop
+    dst: /usr/share/applications/harmonia-client.desktop
+    file_info:
+      mode: 0644
+  - src: packaging/linux/harmonia-lite.desktop
+    dst: /usr/share/applications/harmonia-lite.desktop
+    file_info:
+      mode: 0644
+  - src: packaging/linux/harmonia-server.desktop
+    dst: /usr/share/applications/harmonia-server.desktop
+    file_info:
+      mode: 0644
+  - src: desktop/ui/assets/harmonia_logo.png
+    dst: /usr/share/icons/hicolor/256x256/apps/harmonia.png
+    file_info:
+      mode: 0644
+  - src: packaging/linux/harmonia-server.service
+    dst: /usr/lib/systemd/system/harmonia-server.service
+    file_info:
+      mode: 0644
+  - src: server/config.example.toml
+    dst: /usr/share/harmonia/config.example.toml
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/harmonia/LICENSE
+    file_info:
+      mode: 0644

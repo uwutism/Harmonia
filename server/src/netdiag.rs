@@ -75,9 +75,19 @@ fn tailscale_bin() -> Option<PathBuf> {
     if run_output("tailscale", &["--version"]).is_some() {
         return Some(on_path);
     }
-    let install = PathBuf::from(r"C:\Program Files\Tailscale\tailscale.exe");
-    if install.exists() {
-        return Some(install);
+    #[cfg(target_os = "windows")]
+    {
+        let install = PathBuf::from(r"C:\Program Files\Tailscale\tailscale.exe");
+        if install.exists() {
+            return Some(install);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let install = PathBuf::from("/usr/bin/tailscale");
+        if install.exists() {
+            return Some(install);
+        }
     }
     None
 }
@@ -203,17 +213,62 @@ pub fn tailscale_ipv4() -> Option<String> {
 }
 
 pub fn lan_ipv4() -> Vec<String> {
-    let script = r#"Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '169.254*' } | Select-Object -ExpandProperty IPAddress"#;
-    let out = match run_output("powershell", &["-NoProfile", "-Command", script]) {
-        Some(out) if out.status.success() => out,
-        _ => return Vec::new(),
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && l.contains('.'))
-        .map(str::to_string)
-        .collect()
+    #[cfg(target_os = "windows")]
+    {
+        let script = r#"Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '169.254*' } | Select-Object -ExpandProperty IPAddress"#;
+        let out = match run_output("powershell", &["-NoProfile", "-Command", script]) {
+            Some(out) if out.status.success() => out,
+            _ => return Vec::new(),
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && l.contains('.'))
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut ips = Vec::new();
+        if let Some(out) = run_output("ip", &["-4", "-o", "addr", "show", "scope", "global"]) {
+            if out.status.success() {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    let tokens: Vec<&str> = line.split_whitespace().collect();
+                    if let Some(pos) = tokens.iter().position(|&t| t == "inet") {
+                        if let Some(cidr) = tokens.get(pos + 1) {
+                            let ip = cidr.split('/').next().unwrap_or("").trim();
+                            if !ip.is_empty()
+                                && !ip.starts_with("127.")
+                                && !ip.starts_with("169.254.")
+                                && ip.parse::<Ipv4Addr>().is_ok()
+                                && !ips.iter().any(|existing| existing == ip)
+                            {
+                                ips.push(ip.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ips.is_empty() {
+            if let Some(out) = run_output("hostname", &["-I"]) {
+                if out.status.success() {
+                    for token in String::from_utf8_lossy(&out.stdout).split_whitespace() {
+                        let ip = token.trim();
+                        if !ip.starts_with("127.")
+                            && !ip.starts_with("169.254.")
+                            && ip.parse::<Ipv4Addr>().is_ok()
+                            && !ips.iter().any(|existing| existing == ip)
+                        {
+                            ips.push(ip.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        ips
+    }
 }
 
 fn parse_host_and_port(url: &str) -> Option<(String, Option<u16>)> {

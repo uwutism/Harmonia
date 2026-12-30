@@ -68,6 +68,7 @@ export component App inherits Window {
     // Tabs: 0=Home, 1=Search, 2=Albums, 3=Artists, 4=Tracks, 5=Devices, 6=Settings
     in-out property <bool> is_lite: false;
     in-out property <string> edition_badge: "";
+    in-out property <bool> use_custom_title_bar: true;
     in-out property <bool> window_maximized: false;
     in-out property <bool> window_focused: true;
     in-out property <bool> window_max_hovered: false;
@@ -521,7 +522,7 @@ export component App inherits Window {
             }
 
             // Integrated Custom Windows Title Bar (native hit-test via window_chrome.rs)
-            HarmoniaTitleBar {
+            if root.use_custom_title_bar : HarmoniaTitleBar {
                 x: 0px;
                 y: 0px;
                 width: parent.width;
@@ -539,9 +540,9 @@ export component App inherits Window {
             // Upper Area: Left Library Rail (stops above floating player) + Full-Height Stage + Optional Queue Drawer
             HorizontalLayout {
                 x: 10px;
-                y: 48px;
+                y: root.use_custom_title_bar ? 48px : 10px;
                 width: parent.width - 20px;
-                height: parent.height - 58px;
+                height: root.use_custom_title_bar ? parent.height - 58px : parent.height - 20px;
                 spacing: 10px;
 
                 VerticalLayout {

@@ -219,6 +219,7 @@ pub fn validate_music_folder_candidate(
     }
 
     let canon_cmp = canonical.to_string_lossy().to_lowercase();
+    #[cfg(target_os = "windows")]
     for env_key in [
         "WINDIR",
         "SystemRoot",
@@ -234,6 +235,21 @@ pub fn validate_music_folder_candidate(
             if !sys_cmp.is_empty()
                 && (canon_cmp == sys_cmp || canon_cmp.starts_with(&format!("{sys_cmp}\\")))
             {
+                return Err(format!(
+                    "System directory cannot be used as a music library: {}",
+                    canonical.display()
+                ));
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let disp = canonical.to_string_lossy();
+        for sys_dir in [
+            "/proc", "/sys", "/dev", "/boot", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64",
+        ] {
+            if disp == sys_dir || disp.starts_with(&format!("{sys_dir}/")) {
                 return Err(format!(
                     "System directory cannot be used as a music library: {}",
                     canonical.display()

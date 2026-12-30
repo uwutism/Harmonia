@@ -55,6 +55,20 @@ impl InstanceLock {
 
         #[cfg(not(target_os = "windows"))]
         {
+            if lock_path.exists() {
+                let is_stale = std::fs::read_to_string(&lock_path)
+                    .ok()
+                    .and_then(|s| {
+                        s.lines()
+                            .find_map(|l| l.trim().strip_prefix("pid="))
+                            .and_then(|p| p.parse::<u32>().ok())
+                    })
+                    .map(|pid| !Path::new(&format!("/proc/{pid}")).exists())
+                    .unwrap_or(false);
+                if is_stale {
+                    let _ = std::fs::remove_file(&lock_path);
+                }
+            }
             let mut file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
