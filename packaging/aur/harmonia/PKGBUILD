@@ -34,7 +34,7 @@ makedepends=(
     'pkgconf'
 )
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/uwutism/Harmonia/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('8cec2908feab3719a587d5dad1280dfa8873d412f944a2b8e8a8808bbf800727')
 
 prepare() {
     cd "Harmonia-${pkgver}"
